@@ -1,23 +1,27 @@
 import type { FlightInput, FlightState } from '../flight/model';
 import type { Vec3 } from './geom';
-import type { Missile } from './missile';
-
-export type Side = 'a' | 'b';
 
 export interface Control {
   input: FlightInput;
   fire: boolean; // gun trigger, held
-  missile?: boolean; // missile button, held; one launch per press
-  seeker?: Vec3; // where the missile seeker looks (the pilot's head); defaults to the nose
+  missile?: boolean; // launch request; the duel decides whether a lock and a round are available
 }
 
-export interface ControlContext {
-  /** Nearest live missile fired at this jet, if any: the cue for missile defence. */
-  incoming: Missile | null;
+/** The nearest enemy missile that is homing on this jet, as seen by its pilot. */
+export interface Threat {
+  range: number; // m
+  closing: number; // m/s
+  tti: number; // s to impact if nothing changes (Infinity when opening)
+  dir: Vec3; // unit vector from the jet to the missile
+}
+
+export interface Context {
+  incoming: Threat | null;
 }
 
 /**
- * Anything that flies a jet: a bot, a scripted flier, the player, later a replay or a network peer. Called every
- * physics step with its own state and the opponent's. May keep internal state, but only from its seed and inputs.
+ * Anything that flies a jet: a bot, a scripted flier, the player's inputs, later a replay or a network peer.
+ * Called every physics step with its own state and the opponent's. May keep internal state, but only from its
+ * seed and its inputs.
  */
-export type Controller = (me: FlightState, foe: FlightState, dt: number, ctx: ControlContext) => Control;
+export type Controller = (me: FlightState, foe: FlightState, dt: number, ctx?: Context) => Control;

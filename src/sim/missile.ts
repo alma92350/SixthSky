@@ -1,118 +1,95 @@
-import { G, type FlightState } from '../flight/model';
-import { add, dot, len, noseDir, norm, position, scale, sub, vec, velocity, type Vec3 } from './geom';
-import type { Side } from './types';
+import type { FlightState } from '../flight/model';
+import { G } from '../flight/model';
+import { add, dot, len, noseDir, norm, position, scale, sub, velocity, vec, type Vec3 } from './geom';
 
 /**
- * Short-range IR missile (FR-08, minimal): off-boresight seeker, rocket burn then coast, proportional navigation
- * with a G limit that falls with speed, proximity fuze. Gameplay values, not real performance.
+ * The short-range heat-seeker of the Duel mode: a game projectile with invented numbers. It flies a simple
+ * lead-pursuit course, has a limited turn rate and fuel, and loses its target if it swings out of its seeker cone.
  */
-export const IR_MISSILE = {
-  lockCone: 0.5, // rad: seeker acquires a target this far off its axis (the nose, or the pilot's head)
-  minRange: 250, // m
-  maxRange: 6000, // m for a launch to be allowed
-  gimbal: 1.0, // rad: the seeker loses a target further off the missile's own axis than this
-  boostAccel: 150, // m/s^2 along the velocity during the burn
-  burn: 5, // s
-  maxSpeed: 750,
-  drag: 0.00012, // m/s^2 per (m/s)^2 after the burn
-  maxG: 35, // lateral G at refSpeed and above
-  refSpeed: 500,
-  nav: 4, // proportional navigation constant
-  fuze: 16, // m
-  arm: 0.5, // s before the fuze works
+export const MISSILE = {
+  count: 4, // per jet, per duel
+  boostTime: 3, // s of rocket burn
+  boostAccel: 110, // m/s^2
+  maxSpeed: 750, // m/s
+  coastDrag: 25, // m/s^2 once the motor is out
+  minSpeed: 150, // m/s: slower than this it is spent
   life: 16, // s
-  damage: 70,
-  launchKick: 40, // m/s along the nose, on top of the shooter's velocity
-  count: 2,
+  maxG: 22, // turn limit
+  lockCone: 0.35, // rad: target must be this close to the nose to get a lock
+  trackCone: 0.9, // rad: the seeker keeps the target this far off the missile's own axis
+  minRange: 500, // m
+  maxRange: 8000, // m
+  fuze: 28, // m: proximity fuze
+  damage: 60, // hp (a jet has 100)
   cooldown: 1.5, // s between launches
 };
 
-export type MissileStatus = 'flying' | 'lost' | 'hit' | 'expired';
+export type Side = 'a' | 'b';
 
 export interface Missile {
   id: number;
   owner: Side;
-  target: Side;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
+  pos: Vec3;
+  vel: Vec3;
   age: number;
-  status: MissileStatus;
+  tracking: boolean;
+  alive: boolean;
 }
 
 export interface Lock {
   locked: boolean;
   range: number;
-  angle: number; // rad between the seeker axis and the target
+  angle: number; // rad off the nose
 }
 
-/** Can the seeker see the target? `axis` defaults to the nose; the player's helmet slaves it to the head. */
-export function seekerLock(shooter: FlightState, target: FlightState, axis: Vec3 = noseDir(shooter)): Lock {
+/** A lock needs the target in front, inside the seeker cone and the launch range band. */
+export function lockOn(shooter: FlightState, target: FlightState): Lock {
   const r = sub(position(target), position(shooter));
   const range = len(r);
-  const angle = Math.acos(Math.max(-1, Math.min(1, dot(norm(axis), norm(r)))));
-  // Never from the rear hemisphere of the jet: the airframe blocks the view.
-  const behind = dot(norm(r), noseDir(shooter)) < -0.3;
-  const locked = !behind && angle <= IR_MISSILE.lockCone && range >= IR_MISSILE.minRange && range <= IR_MISSILE.maxRange;
-  return { locked, range, angle };
+  const angle = Math.acos(Math.max(-1, Math.min(1, dot(noseDir(shooter), norm(r)))));
+  return { locked: angle <= MISSILE.lockCone && range >= MISSILE.minRange && range <= MISSILE.maxRange, range, angle };
 }
 
-export function launchMissile(id: number, owner: Side, target: Side, shooter: FlightState): Missile {
-  const v = add(velocity(shooter), scale(noseDir(shooter), IR_MISSILE.launchKick));
-  return { id, owner, target, x: shooter.x, y: shooter.y - 1.5, z: shooter.z, vx: v.x, vy: v.y, vz: v.z, age: 0, status: 'flying' };
+export function launchMissile(id: number, owner: Side, shooter: FlightState): Missile {
+  const dir = noseDir(shooter);
+  return { id, owner, pos: add(position(shooter), scale(dir, 8)), vel: scale(dir, shooter.speed), age: 0, tracking: true, alive: true };
 }
 
-export const missilePos = (m: Missile): Vec3 => vec(m.x, m.y, m.z);
-export const missileVel = (m: Missile): Vec3 => vec(m.vx, m.vy, m.vz);
+export interface MissileStep {
+  missile: Missile;
+  hit: boolean;
+}
 
-/** Moves one missile by dt against a target (assumed to fly straight during the step). Returns the new missile. */
-export function stepMissile(m: Missile, target: FlightState, dt: number): Missile {
-  if (m.status === 'hit' || m.status === 'expired') return m;
-  const P = IR_MISSILE;
-  const mp = missilePos(m);
-  const vm = missileVel(m);
-  const speed = len(vm);
-  const vhat = speed > 1e-6 ? scale(vm, 1 / speed) : vec(0, 0, -1);
-  const tp = position(target);
-  const tv = velocity(target);
-  const r = sub(tp, mp);
-  const range = len(r);
-
-  let status = m.status;
-  if (status === 'flying' && Math.acos(Math.max(-1, Math.min(1, dot(vhat, norm(r))))) > P.gimbal) status = 'lost';
-
-  // Guidance: a = N (Omega x v), limited by the lateral G the airflow allows at this speed.
-  let acc = vec(0, -G, 0);
-  if (status === 'flying' && range > 1) {
-    const vrel = sub(tv, vm);
-    const rxv = vec(r.y * vrel.z - r.z * vrel.y, r.z * vrel.x - r.x * vrel.z, r.x * vrel.y - r.y * vrel.x);
-    const omega = scale(rxv, 1 / (range * range));
-    let a = scale(vec(omega.y * vm.z - omega.z * vm.y, omega.z * vm.x - omega.x * vm.z, omega.x * vm.y - omega.y * vm.x), P.nav);
-    const cap = P.maxG * G * Math.min(1, (speed / P.refSpeed) ** 2);
-    const al = len(a);
-    if (al > cap) a = scale(a, cap / al);
-    acc = add(acc, a);
-  }
-  const thrust = m.age < P.burn ? P.boostAccel : 0;
-  acc = add(acc, scale(vhat, thrust - P.drag * speed * speed));
-
-  let nv = add(vm, scale(acc, dt));
-  const ns = len(nv);
-  if (ns > P.maxSpeed) nv = scale(nv, P.maxSpeed / ns);
-  const np = add(mp, scale(nv, dt));
+export function stepMissile(m: Missile, target: FlightState, dt: number): MissileStep {
+  if (!m.alive) return { missile: m, hit: false };
   const age = m.age + dt;
+  let speed = len(m.vel);
+  speed = age < MISSILE.boostTime ? Math.min(MISSILE.maxSpeed, speed + MISSILE.boostAccel * dt) : speed - MISSILE.coastDrag * dt;
+  let dir = norm(m.vel);
 
-  // Proximity fuze: closest approach during the step, with the target moving in a straight line.
-  const r1 = sub(add(tp, scale(tv, dt)), np);
-  const d = sub(r1, r);
-  const dd = dot(d, d);
-  const u = dd < 1e-9 ? 1 : Math.max(0, Math.min(1, -dot(r, d) / dd));
-  const closest = len(add(r, scale(d, u)));
-  if (age >= P.arm && closest <= P.fuze) status = 'hit';
-  else if (age >= P.life || np.y <= 0) status = 'expired';
+  const tpos = position(target);
+  const tvel = velocity(target);
+  const r = sub(tpos, m.pos);
+  let tracking = m.tracking;
+  if (tracking && Math.acos(Math.max(-1, Math.min(1, dot(dir, norm(r))))) > MISSILE.trackCone) tracking = false; // lost it
+  if (tracking) {
+    const t = len(r) / Math.max(speed, 1);
+    const aim = norm(add(r, scale(tvel, t)));
+    const angle = Math.acos(Math.max(-1, Math.min(1, dot(dir, aim))));
+    const maxTurn = ((MISSILE.maxG * G) / Math.max(speed, 1)) * dt;
+    const k = angle < 1e-6 ? 0 : Math.min(1, maxTurn / angle);
+    dir = norm(add(dir, scale(sub(aim, dir), k)));
+  }
+  const vel = scale(dir, speed);
 
-  return { ...m, x: np.x, y: np.y, z: np.z, vx: nv.x, vy: nv.y, vz: nv.z, age, status };
+  // Proximity fuze: closest approach during this step.
+  const rv = sub(vel, tvel);
+  const rp = sub(m.pos, tpos);
+  const vv = dot(rv, rv);
+  const tc = vv < 1e-9 ? 0 : Math.max(0, Math.min(dt, -dot(rp, rv) / vv));
+  const miss = len(vec(rp.x + rv.x * tc, rp.y + rv.y * tc, rp.z + rv.z * tc));
+  const pos = add(m.pos, scale(vel, dt));
+  const hit = miss <= MISSILE.fuze;
+  const alive = !hit && age < MISSILE.life && !(age > MISSILE.boostTime && speed < MISSILE.minSpeed) && pos.y > 0;
+  return { missile: { ...m, pos, vel, age, tracking, alive }, hit };
 }
