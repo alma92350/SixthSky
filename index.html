@@ -16,7 +16,9 @@
     <canvas id="view" aria-label="Cockpit view"></canvas>
 
     <div id="hud" aria-hidden="true">
-      <div class="fpm"></div>
+      <div id="hud-fpm" class="fpm"></div>
+      <div class="hud-tl"><span id="hud-assist">ASSIST</span><span id="hud-aoa">α 0°</span></div>
+      <div id="hud-warn" hidden>STALL</div>
       <div class="hud-left"><span id="hud-speed">0</span><small>KTS</small></div>
       <div class="hud-right"><span id="hud-alt">0</span><small>FT</small></div>
       <div class="hud-top"><span id="hud-hdg">000</span></div>
@@ -46,7 +48,7 @@
       <p id="install-ios" class="hint" hidden>To install on iPhone or iPad: tap Share, then "Add to Home Screen".</p>
       <p id="save-warning" class="hint" hidden>The saved progress in this browser comes from a newer version of the game, so it is protected and new progress is not saved. Update the game, or import a save to replace it.</p>
       <p id="reminder" class="hint" hidden>Your progress lives in this browser. Export it now and then to keep a copy.</p>
-      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · Esc menu. Phone: left thumb stick, right throttle.</p>
+      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · 1 / 2 / 3 assist level · Esc menu. Phone: left thumb stick, right throttle.</p>
       <p id="version" class="hint"></p>
     </main>
     <script type="module" src="./src/main.ts"></script>

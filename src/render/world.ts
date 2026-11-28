@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { FlightState } from '../flight/model';
+import { bodyBasis, type FlightState } from '../flight/model';
 
 /** Sea, islands, clouds, a cockpit fixed to the camera, and one orbiting bogey to look at. */
 export class World {
@@ -10,6 +10,12 @@ export class World {
   private readonly bogey: THREE.Group;
   private bogeyAngle = 0;
   readonly bogeyPos = new THREE.Vector3();
+  // Scratch objects reused every frame (no per-frame allocation on phones).
+  private readonly basis = new THREE.Matrix4();
+  private readonly tmpA = new THREE.Vector3();
+  private readonly tmpB = new THREE.Vector3();
+  private readonly tmpC = new THREE.Vector3();
+  private readonly pathDir = new THREE.Vector3(0, 0, -1);
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -45,7 +51,12 @@ export class World {
 
   update(s: FlightState, dt: number): void {
     this.camera.position.set(s.x, s.y + 1.2, s.z);
-    this.camera.rotation.set(s.pitch, -s.heading, -s.roll, 'YXZ');
+    // The pilot's eye follows the airframe, whose nose is `alpha` off the flight path.
+    const b = bodyBasis(s);
+    this.basis.makeBasis(this.tmpA.set(b.right.x, b.right.y, b.right.z), this.tmpB.set(b.up.x, b.up.y, b.up.z), this.tmpC.set(-b.forward.x, -b.forward.y, -b.forward.z));
+    this.camera.quaternion.setFromRotationMatrix(this.basis);
+    this.camera.updateMatrixWorld(); // so the HUD projections below use this frame's view
+    this.pathDir.set(s.fx, s.fy, s.fz);
     // The sea follows the player so it never ends.
     this.sea.position.set(Math.round(s.x / 1000) * 1000, 0, Math.round(s.z / 1000) * 1000);
 
@@ -60,9 +71,16 @@ export class World {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Screen position (pixels) of the flight-path marker: where the jet is actually going. Null when behind the camera. */
+  pathOnScreen(w: number, h: number): { x: number; y: number } | null {
+    this.tmpA.copy(this.camera.position).addScaledVector(this.pathDir, 1000).project(this.camera);
+    if (this.tmpA.z > 1) return null;
+    return { x: ((this.tmpA.x + 1) / 2) * w, y: ((1 - this.tmpA.y) / 2) * h };
+  }
+
   /** Screen position (pixels) of the bogey, or null when behind the camera. */
   bogeyOnScreen(w: number, h: number): { x: number; y: number; dist: number } | null {
-    const p = this.bogeyPos.clone().project(this.camera);
+    const p = this.tmpB.copy(this.bogeyPos).project(this.camera);
     if (p.z > 1) return null;
     return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, dist: this.bogeyPos.distanceTo(this.camera.position) };
   }

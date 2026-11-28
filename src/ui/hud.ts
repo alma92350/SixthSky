@@ -1,7 +1,8 @@
-import type { FlightState } from '../flight/model';
+import { attitude, type AssistLevel, type FlightState } from '../flight/model';
 
 const KNOTS = 1.94384;
 const FEET = 3.28084;
+const ASSIST_LABEL: Record<AssistLevel, string> = { assisted: 'ASSIST', standard: 'STD', manual: 'MANUAL' };
 
 /** Helmet-display layer drawn as HTML over the canvas: flight data, bogey box, G effects. */
 export class Hud {
@@ -11,15 +12,34 @@ export class Hud {
   private readonly hdg = byId('hud-hdg');
   private readonly thr = byId('hud-thr');
   private readonly box = byId('hud-box');
+  private readonly fpm = byId('hud-fpm');
+  private readonly aoa = byId('hud-aoa');
+  private readonly mode = byId('hud-assist');
+  private readonly warn = byId('hud-warn');
   private readonly vignette = byId('vignette');
   reducedMotion = false;
 
-  update(s: FlightState, throttle: number, bogey: { x: number; y: number; dist: number } | null): void {
+  update(
+    s: FlightState,
+    throttle: number,
+    bogey: { x: number; y: number; dist: number } | null,
+    assist: AssistLevel,
+    fpm: { x: number; y: number } | null,
+  ): void {
     this.speed.textContent = `${Math.round(s.speed * KNOTS)}`;
     this.alt.textContent = `${Math.round(s.y * FEET).toLocaleString('en-US')}`;
     this.g.textContent = `${s.gLoad.toFixed(1)} G`;
-    this.hdg.textContent = String(Math.round((s.heading * 180) / Math.PI) % 360).padStart(3, '0');
+    this.hdg.textContent = String(Math.round((attitude(s).heading * 180) / Math.PI) % 360).padStart(3, '0');
     this.thr.textContent = throttle > 0.95 ? 'AB' : `${Math.round(throttle * 100)}%`;
+    this.aoa.textContent = `α ${Math.round((s.alpha * 180) / Math.PI)}°`;
+    this.mode.textContent = ASSIST_LABEL[assist];
+    this.warn.hidden = !s.stalled;
+
+    // Flight-path marker: where the jet is going, which is not where the nose points once angle of attack builds.
+    if (fpm) {
+      this.fpm.hidden = false;
+      this.fpm.style.transform = `translate(${fpm.x}px, ${fpm.y}px)`;
+    } else this.fpm.hidden = true;
 
     if (bogey) {
       this.box.hidden = false;
