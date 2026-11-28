@@ -54,6 +54,15 @@ body.in-flight #hud { display: block; }
     radial-gradient(ellipse at center, transparent calc(70% - var(--grey) * 45%), rgba(0, 0, 0, calc(var(--grey) * 0.95)) 100%),
     rgba(150, 0, 0, calc(var(--red) * 0.45)); }
 
+/* Free-look surface: sits under every control, catches drags that are not on one */
+#look { position: fixed; inset: 0; display: none; touch-action: none; }
+body.in-flight #look { display: block; }
+#hud-padlock { position: absolute; left: 50%; top: calc(18% + 44px); transform: translateX(-50%); white-space: nowrap; padding: 3px 12px; border: 1px solid var(--hud); font-size: 13px; letter-spacing: 0.15em; }
+#hud-padlock.out { border-color: #ffb84d; color: #ffb84d; }
+#hud-box.locked { border-style: double; border-width: 4px; }
+.pad-btn { position: fixed; right: 18px; bottom: 270px; width: 64px; height: 64px; border-radius: 50%; padding: 0; font-size: 13px; letter-spacing: 0.08em; color: var(--hud); border-color: var(--hud); background: rgba(10, 18, 26, 0.55); touch-action: none; }
+.pad-btn.on { background: var(--hud); color: #04121f; }
+
 /* Touch controls: only on touch screens, only in flight */
 #touch { display: none; }
 body.in-flight #touch { display: block; }

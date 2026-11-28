@@ -3,15 +3,32 @@ import type { FlightInput } from '../flight/model';
 /**
  * One input state fed by keyboard, touch (left-thumb stick + right-side throttle) and gamepads.
  * Keyboard: S / ↓ pull, W / ↑ push, A D / ← → roll, Shift / Ctrl throttle up / down.
+ * View: hold Space (or the PADLOCK button, or R3) to lock the head onto the threat;
+ * drag with the mouse or a finger (or the right stick) to look around.
  */
+const LOOK_RAD_PER_PX = 0.005;
+const LOOK_STICK_RATE = 2.5; // rad/s at full right-stick deflection
+
 export class Controls {
   readonly state: FlightInput = { pitch: 0, roll: 0, throttle: 0.6 };
   private keys = new Set<string>();
   private stick = { active: false, id: -1, x0: 0, y0: 0, dx: 0, dy: 0 };
   invertPitch = false;
   sensitivity = 1;
+  /** Touch PADLOCK button state (tap to lock, tap again to release). */
+  padlockLatched = false;
+  private look = { yaw: 0, pitch: 0 };
+  private lookPointer = { id: -1, x: 0, y: 0 };
+  private stickLooking = false;
+  private padLocked = false;
 
-  constructor(private readonly stickEl: HTMLElement, private readonly knobEl: HTMLElement, private readonly throttleEl: HTMLInputElement) {
+  constructor(
+    private readonly stickEl: HTMLElement,
+    private readonly knobEl: HTMLElement,
+    private readonly throttleEl: HTMLInputElement,
+    lookEl: HTMLElement,
+    padlockBtn: HTMLElement,
+  ) {
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
@@ -37,6 +54,54 @@ export class Controls {
     stickEl.addEventListener('pointerup', release);
     stickEl.addEventListener('pointercancel', release);
     throttleEl.addEventListener('input', () => (this.state.throttle = Number(throttleEl.value) / 100));
+
+    // Free look: drag anywhere that is not a control (mouse drag, or a finger on the free part of the screen).
+    lookEl.addEventListener('pointerdown', (e) => {
+      if (this.lookPointer.id !== -1) return;
+      this.lookPointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      lookEl.setPointerCapture(e.pointerId);
+    });
+    lookEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.lookPointer.id) return;
+      this.look.yaw += (e.clientX - this.lookPointer.x) * LOOK_RAD_PER_PX;
+      this.look.pitch -= (e.clientY - this.lookPointer.y) * LOOK_RAD_PER_PX; // drag up = look up
+      this.lookPointer.x = e.clientX;
+      this.lookPointer.y = e.clientY;
+    });
+    const endLook = (e: PointerEvent) => {
+      if (e.pointerId === this.lookPointer.id) this.lookPointer = { id: -1, x: 0, y: 0 };
+    };
+    lookEl.addEventListener('pointerup', endLook);
+    lookEl.addEventListener('pointercancel', endLook);
+
+    padlockBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.padlockLatched = !this.padlockLatched;
+    });
+  }
+
+  /** True while the head should chase the threat: Space held, the PADLOCK button latched, or R3 held. */
+  get padlock(): boolean {
+    return this.keys.has('Space') || this.padlockLatched || this.padLocked;
+  }
+
+  /** True while the player is actively looking around (drag or right stick), so the head must not spring back. */
+  get looking(): boolean {
+    return this.lookPointer.id !== -1 || this.stickLooking;
+  }
+
+  /** Free-look movement accumulated since the last call (rad); resets the accumulator. */
+  takeLook(): { yaw: number; pitch: number } {
+    const out = this.look;
+    this.look = { yaw: 0, pitch: 0 };
+    return out;
+  }
+
+  /** Forget view state (new flight, back to the menu). */
+  resetView(): void {
+    this.padlockLatched = false;
+    this.look = { yaw: 0, pitch: 0 };
+    this.lookPointer = { id: -1, x: 0, y: 0 };
   }
 
   /** Call once per frame. */
@@ -52,6 +117,10 @@ export class Controls {
     }
 
     const pad = navigator.getGamepads?.().find((g) => g && g.connected);
+    if (!pad) {
+      this.stickLooking = false;
+      this.padLocked = false;
+    }
     if (pad) {
       const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
       const ax = dz(pad.axes[0] ?? 0);
@@ -60,6 +129,13 @@ export class Controls {
         roll = ax;
         pitch = ay;
       }
+      // Right stick looks around; R3 (stick click) holds padlock.
+      const rx = dz(pad.axes[2] ?? 0);
+      const ry = dz(pad.axes[3] ?? 0);
+      this.stickLooking = rx !== 0 || ry !== 0;
+      this.look.yaw += rx * LOOK_STICK_RATE * dt;
+      this.look.pitch -= ry * LOOK_STICK_RATE * dt;
+      this.padLocked = pad.buttons[11]?.pressed ?? false;
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
       if (rt || lt) this.state.throttle = Math.max(0, Math.min(1, this.state.throttle + (rt - lt) * dt * 0.6));

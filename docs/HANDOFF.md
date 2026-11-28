@@ -1,12 +1,12 @@
 # Handoff: Sixth Sky development
 
-Last updated: 2026-11-28, after flight model v2 (on top of stage 1a, `ebc1172`, and the save/service-worker fixes, PR #1).
+Last updated: 2026-11-28, after padlock view and head/airframe split (on top of flight model v2 and the save/service-worker fixes, PRs #1 and #2).
 Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement IDs FR-xx).
 
 ## 1. Where the project stands
 
 - **Stage 1a (Foundations) is done.** Build, tests, deploy, auto-update, offline/install, versioned saves with export/import, and a first flyable cockpit scene all work.
-- **Stage 1b has started: flight model v2 is done** (full attitude, loops, angle of attack, stall, three assist levels, thrust vectoring, flight-path marker). Remaining 1b work is the backlog below.
+- **Stage 1b has started.** Done: flight model v2 (full attitude, loops, angle of attack, stall, three assist levels, thrust vectoring, flight-path marker) and the padlock view with a head separate from the airframe, plus free look (FR-02). Remaining 1b work is the backlog below.
 - **Stage 1b (Flight prototype), Mar–Jun 2027 in the PRD.** Its gate: a Duel against one AI jet runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android, and a touch-control playtest scores 4 of 5.
 - The game is **browser-only with no backend**, deployed from this repo to GitHub Pages: https://alma92350.github.io/SixthSky/
 - **Owner action pending:** GitHub Pages must be enabled once (Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`). The deploy workflow already pushes `gh-pages` successfully; if the URL returns 404, this setting is why.
@@ -32,9 +32,10 @@ npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.
 |---|---|---|
 | `src/main.ts` | Glue: menu, flight loop (fixed 120 Hz physics step), save/export/import wiring, install button, update watcher, service worker registration | Will need splitting into `src/game/` (session, modes) as features grow |
 | `src/flight/model.ts` | Pure point-mass with full attitude: state holds the flight-path vector `f` and lift vector `u` (not Euler angles), plus angle of attack `alpha`, stall flag, G. Stick commands load factor; roll spins `u` about `f`; nose is `alpha` off the path (`bodyBasis`). Assist levels: assisted (auto-trim + AoA limiter), standard (AoA limiter), manual (stalls). `F47_GAME` and `J50_GAME` (thrust vectoring) are gameplay constants | `makeState`, `attitude`, `pathAttitude` convert to/from angles. No sideslip, spin or terrain collision yet |
-| `src/render/world.ts` | three.js `WebGLRenderer`; camera orientation comes from the airframe basis (quaternion, no Euler gimbal); `pathOnScreen` gives the flight-path marker; sea that follows the player, seeded islands and clouds, cockpit meshes parented to the camera, one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
-| `src/ui/hud.ts` | DOM HUD over the canvas: speed (kt), altitude (ft), heading, G, throttle, angle of attack, assist level, STALL warning, moving flight-path marker, bogey box with range (nm), G vignette via CSS variables | Units are hard-coded imperial for now |
-| `src/ui/input.ts` | `Controls`: keyboard, Gamepad API, touch stick (left 45% of the screen) and throttle slider; response curve and sensitivity | Drag down = pull, like a real stick |
+| `src/flight/head.ts` | Pure head model: yaw/pitch relative to the airframe, neck limits (`PILOT_NECK`), `updateHead` (padlock chase with a swing-rate limit, free look, spring back to centre), `anglesToward`, `directionInBody`, `lookDirection` | Head never feeds back into the flight state (tested). Padlock reports when the target is beyond the neck's reach |
+| `src/render/world.ts` | three.js `WebGLRenderer`; scene graph is `airframe` (follows the jet; cockpit meshes live here) > `head` (turned by `setHead`) > camera; `pathOnScreen` gives the flight-path marker, `bogeyDirection` feeds padlock; sea that follows the player, seeded islands and clouds, cockpit meshes parented to the camera, one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
+| `src/ui/hud.ts` | DOM HUD over the canvas: speed (kt), altitude (ft), heading, G, throttle, angle of attack, assist level, STALL warning, PADLOCK label, moving flight-path marker, bogey box with range (nm), G vignette via CSS variables | Units are hard-coded imperial for now |
+| `src/ui/input.ts` | `Controls`: keyboard, Gamepad API, touch stick (left 45% of the screen) and throttle slider; response curve and sensitivity. View: hold Space / tap the LOCK button / hold R3 = padlock; drag the mouse or a finger on the free screen area (`#look`) or use the right stick to look around | Drag down = pull, like a real stick |
 | `src/ui/install.ts` | `beforeinstallprompt` capture, standalone and iOS detection | |
 | `src/ui/updater.ts` | Polls `version.json` (start, every 10 min, on tab return), shows "Update ready"; reload only when not flying | |
 | `src/core/save.ts` | `SaveData`, `SAVE_VERSION = 1`, migrations table, `normalize`, export/import with a tag, `SaveStore`, export reminder | **Any shape change: bump `SAVE_VERSION`, add a migration and a test** |
@@ -58,8 +59,8 @@ npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.
 
 Each item lists its PRD requirement and a done-when check.
 
-1. **Padlock view (FR-02).** Hold a key / tap a button to swing the pilot's head toward the bogey, with clamped neck limits, cockpit staying fixed to the airframe. Done when: the target stays in view through a hard turn on desktop and phone.
-2. **Separate head from airframe.** Today the camera *is* the airframe. Introduce an aircraft object and a head transform inside it (also needed for WebXR later; copy the IronVanguard approach). Done when: free-look (mouse drag / touch drag on the right side) works without changing the flight path.
+1. ~~Padlock view (FR-02)~~ **Done.** Hold Space / LOCK button / R3; the head swings to the bogey and stops at the neck limits.
+2. ~~Separate head from airframe~~ **Done.** Free look by mouse drag, touch drag or right stick, with spring-back to centre.
 3. ~~Flight model v2~~ **Done.** Remaining from it: sideslip/rudder, spins in manual mode, a sustained-G energy tuning pass with real playtests, mouse-aim instructor mode.
 4. **AI opponent for the Duel.** A deterministic bot (seeded RNG) that uses the same flight model and inputs: pursuit, lead/lag, defensive break. Put it in `src/sim/`. Done when: a bot-vs-bot run in a test is reproducible and the bot can win a guns-only duel against a scripted straight flier.
 5. **Guns and a short-range missile (FR-08, minimal).** Gun with lead-computing pipper, one IR missile with a simple seeker and envelope; hits and kills; Duel mode loop (fight → result → menu). Done when: a Duel can be won or lost on phone and desktop.
@@ -73,6 +74,7 @@ Each item lists its PRD requirement and a done-when check.
 - **iOS home-screen icon:** iOS ignores SVG `apple-touch-icon`. Add `apple-touch-icon.png` (180×180) and PNG manifest icons (192, 512, maskable 512), as IronVanguard does.
 - **Bundle size:** about 514 kB (134 kB gzipped), mostly three.js. The size warning is raised to 1,500 kB in `vite.config.ts`; revisit with code splitting when content grows.
 - **Renderer:** `WebGLRenderer` for now. The PRD targets the three.js WebGPU renderer with WebGL2 fallback; switch once visuals need it and test on iOS 26 Safari.
+- **Padlock limits:** the neck reaches about 126° to each side and cannot look straight behind, so a threat at your six shows "TARGET OUT OF VIEW"; there is no off-screen arrow yet. Only one bogey exists, so there is no target selection ("nearest threat" once there are several). Free look springs back at once on release. No head lean under G yet (PRD).
 - **Bogey:** scenery only (fixed orbit), shown with a HUD box; no AI, no weapons, no collision.
 - **Flight model:** no sideslip, spin or terrain collision (only sea level). Crash = altitude ≤ 0. Stall in manual mode is a "mush" (lift collapses, nose pushed back down) rather than a violent departure; tune by playtest. Assist level is switched with keys 1/2/3 until the settings screen exists (default Assisted, stored in the save, no format change).
 - **Desktop mouse:** no mouse flying yet (keyboard and gamepad only).

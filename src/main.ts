@@ -2,9 +2,10 @@ import './ui/style.css';
 import { exportText, importText, SaveStore, shouldRemindExport, type FlightAssist, type SaveData } from './core/save';
 import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
+import { anglesToward, centeredHead, directionInBody, updateHead } from './flight/head';
 import { initialState, step, type FlightState } from './flight/model';
 import { World } from './render/world';
-import { Hud } from './ui/hud';
+import { Hud, type PadlockStatus } from './ui/hud';
 import { Controls } from './ui/input';
 import { canPromptInstall, isIOS, isStandalone, onInstallAvailabilityChange, promptInstall, watchInstallPrompt } from './ui/install';
 import { watchForUpdates } from './ui/updater';
@@ -20,9 +21,12 @@ let save: SaveData = saves.load();
 
 const world = new World($<HTMLCanvasElement>('view'));
 const hud = new Hud();
-const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'));
+const padlockBtn = $('padlock');
+const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'));
 
 let flight: FlightState = initialState();
+let head = centeredHead();
+const bogeyDir = { x: 0, y: 0, z: -1 };
 let flying = false;
 let flightSeconds = 0;
 let last = performance.now();
@@ -60,6 +64,8 @@ function endFlight(): void {
 
 function startFlight(): void {
   flight = initialState();
+  head = centeredHead();
+  controls.resetView();
   flightSeconds = 0;
   flying = true;
   acc = 0;
@@ -122,12 +128,23 @@ function frame(now: number): void {
     if (flight.crashed) $('crashed').hidden = false;
   }
   world.update(flight, dt);
+
+  // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
+  const padlockOn = controls.padlock && flying;
+  const toBogey = padlockOn ? anglesToward(directionInBody(flight, world.bogeyDirection(bogeyDir))) : null;
+  const moved = updateHead(head, { padlock: toBogey, look: controls.takeLook(), looking: controls.looking }, dt);
+  head = moved.head;
+  world.setHead(head);
+  const padlockStatus: PadlockStatus = !padlockOn ? 'off' : moved.padlockInLimits ? 'locked' : 'out';
+  padlockBtn.classList.toggle('on', controls.padlockLatched);
+
   hud.update(
     flight,
     controls.state.throttle,
     world.bogeyOnScreen(window.innerWidth, window.innerHeight),
     save.settings.assist,
     world.pathOnScreen(window.innerWidth, window.innerHeight),
+    padlockStatus,
   );
   world.render();
   requestAnimationFrame(frame);

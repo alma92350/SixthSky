@@ -46,6 +46,31 @@ for (const [name, ctxOpts] of [
   } else await page.waitForTimeout(1500);
   await page.screenshot({ path: `${outDir}/${name}-flight.png` });
   check(await page.locator('#hud').isVisible(), `${name}: HUD visible in flight`);
+
+  // Padlock (FR-02): the label shows while held (Space on desktop, the LOCK button on phones) and clears on release.
+  const lock = page.locator('#hud-padlock');
+  check(await lock.isHidden(), `${name}: padlock label hidden by default`);
+  if (name === 'desktop') await page.keyboard.down('Space');
+  else await page.tap('#padlock');
+  await page.waitForTimeout(700);
+  check(await lock.isVisible(), `${name}: padlock label shows while locked`);
+  await page.screenshot({ path: `${outDir}/${name}-padlock.png` });
+  if (name === 'desktop') await page.keyboard.up('Space');
+  else await page.tap('#padlock');
+  await page.waitForTimeout(300);
+  check(await lock.isHidden(), `${name}: padlock label clears on release`);
+
+  // Free look: dragging on the free part of the screen must not crash anything and the page keeps running.
+  const box = await page.locator('#look').boundingBox();
+  const sx = box.x + box.width * 0.75;
+  const sy = box.y + box.height * 0.4;
+  if (name === 'desktop') {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + 120, sy - 40, { steps: 8 });
+    await page.screenshot({ path: `${outDir}/${name}-freelook.png` });
+    await page.mouse.up();
+  }
   await page.click('#pause');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
   check(saved?.stats?.flights === 1, `${name}: flight banked into the save`);
