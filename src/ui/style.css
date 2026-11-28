@@ -48,10 +48,11 @@ body.in-flight #hud { display: block; }
 }
 
 /* G effects */
-#vignette { --grey: 0; --red: 0; position: fixed; inset: 0; pointer-events: none;
+#vignette { --grey: 0; --red: 0; --black: 0; position: fixed; inset: 0; pointer-events: none;
   background:
     radial-gradient(ellipse at center, transparent calc(70% - var(--grey) * 45%), rgba(0, 0, 0, calc(var(--grey) * 0.95)) 100%),
-    rgba(150, 0, 0, calc(var(--red) * 0.45)); }
+    rgba(150, 0, 0, calc(var(--red) * 0.45)),
+    rgba(0, 0, 0, var(--black)); }
 
 /* Touch controls: only on touch screens, only in flight */
 #touch { display: none; }
@@ -90,3 +91,9 @@ body.in-flight #fire { display: block; }
 /* Update banner */
 #update { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 8px 10px 8px 16px; background: var(--panel); border: 1px solid #2f4357; border-radius: 12px; z-index: 10; }
 body.in-flight #update { display: none; }
+
+/* Settings */
+#settings { text-align: left; background: var(--panel); border: 1px solid #2f4357; border-radius: 12px; padding: 8px 14px; max-width: 26rem; width: 100%; }
+#settings summary { cursor: pointer; text-align: center; font-size: 0.95rem; }
+#settings label { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 0.9rem; flex-wrap: wrap; }
+#settings select, #settings input[type='range'] { flex: 1; min-width: 8rem; }

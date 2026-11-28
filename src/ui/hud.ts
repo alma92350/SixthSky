@@ -1,3 +1,4 @@
+import type { GView } from '../flight/gtol';
 import type { FlightState } from '../flight/model';
 
 const KNOTS = 1.94384;
@@ -10,6 +11,7 @@ export interface HudView {
   hpFoe: number;
   ammo: number; // seconds of gun fire left
   pipper: { x: number; y: number; inRange: boolean } | null;
+  gView: GView;
 }
 
 /** Helmet-display layer drawn as HTML over the canvas: flight data, bogey box, G effects. */
@@ -62,11 +64,11 @@ export class Hud {
       this.box.dataset.dist = `${(bogey.dist / 1852).toFixed(1)} nm`;
     } else this.box.hidden = true;
 
-    // Grey-out and tunnel vision above 5 G, red-out below -2 G.
-    const grey = Math.max(0, Math.min(1, (s.gLoad - 5) / 4));
-    const red = Math.max(0, Math.min(1, (-s.gLoad - 2) / 1));
-    this.vignette.style.setProperty('--grey', String(this.reducedMotion ? grey * 0.5 : grey));
-    this.vignette.style.setProperty('--red', String(red));
+    // Grey-out, tunnel vision and blackout come from the G-tolerance model (src/flight/gtol.ts).
+    const v = fm.gView;
+    this.vignette.style.setProperty('--grey', String(this.reducedMotion ? v.grey * 0.5 : v.grey));
+    this.vignette.style.setProperty('--black', String(this.reducedMotion ? Math.min(v.black, 0.6) : v.black));
+    this.vignette.style.setProperty('--red', String(v.red));
   }
 }
 

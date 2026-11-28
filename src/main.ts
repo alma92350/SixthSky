@@ -2,6 +2,7 @@ import './ui/style.css';
 import { exportText, importText, SaveStore, shouldRemindExport, type SaveData } from './core/save';
 import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
+import { restBody, stepBody, viewOf, type GBody } from './flight/gtol';
 import { initialState, isStalled, type Assist, type FlightState } from './flight/model';
 import { Effects } from './render/effects';
 import { World } from './render/world';
@@ -10,6 +11,7 @@ import { DuelSim, fighterAt, type DuelResult } from './sim/duel';
 import { noseDir, position, scale, velocity } from './sim/geom';
 import { GUN, leadDirection } from './sim/guns';
 import type { Controller } from './sim/types';
+import { Breath } from './ui/audio';
 import { Hud } from './ui/hud';
 import { Controls } from './ui/input';
 import { canPromptInstall, isIOS, isStandalone, onInstallAvailabilityChange, promptInstall, watchInstallPrompt } from './ui/install';
@@ -28,6 +30,8 @@ const world = new World($<HTMLCanvasElement>('view'));
 const hud = new Hud();
 const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('view'), $('padlock'), $('fire'));
 const effects = new Effects(world.scene);
+const breath = new Breath();
+let body: GBody = restBody();
 
 let flight: FlightState = initialState();
 const newFoe = (): FlightState => fighterAt(0, 3200, -6000, Math.PI);
@@ -44,11 +48,19 @@ let smokeAcc = 0;
 const playerControl: Controller = () => ({ input: controls.state, fire: controls.fire });
 
 function applySettings(): void {
-  controls.invertPitch = save.settings.invertPitch;
-  controls.sensitivity = save.settings.sensitivity;
-  hud.reducedMotion = save.settings.reducedMotion;
-  assist = save.settings.assist;
+  const st = save.settings;
+  controls.invertPitch = st.invertPitch;
+  controls.sensitivity = st.sensitivity;
+  hud.reducedMotion = st.reducedMotion;
+  assist = st.assist;
+  world.setQuality(st.quality);
   $<HTMLSelectElement>('assist').value = assist;
+  $<HTMLInputElement>('set-sens').value = String(st.sensitivity);
+  $('set-sens-out').textContent = st.sensitivity.toFixed(1);
+  $<HTMLInputElement>('set-invert').checked = st.invertPitch;
+  $<HTMLSelectElement>('set-quality').value = st.quality;
+  $<HTMLInputElement>('set-motion').checked = st.reducedMotion;
+  resize();
 }
 
 function resize(): void {
@@ -68,6 +80,7 @@ function endFlight(): void {
   save.pilot.xp += Math.floor(flightSeconds / 10) + (sim?.result?.winner === 'a' ? 40 : 0);
   save.pilot.level = 1 + Math.floor(save.pilot.xp / 100);
   persist();
+  breath.stop();
   sim = null;
   effects.clear();
   $('result').hidden = true;
@@ -86,6 +99,8 @@ function startFlight(): void {
   foe = sim.b.state;
   effects.clear();
   resultShown = false;
+  body = restBody();
+  if ($<HTMLInputElement>('set-sound').checked) breath.start();
   flightSeconds = 0;
   flying = true;
   last = performance.now();
@@ -183,6 +198,8 @@ function frame(now: number): void {
     flight = sim.a.state;
     foe = sim.b.state;
     if (!sim.result) flightSeconds += dt;
+    body = stepBody(body, flight.gLoad, dt);
+    breath.update(flight.gLoad, body.stress, dt);
     playEffects(sim, dt);
     if (sim.result && !resultShown) {
       resultShown = true;
@@ -207,6 +224,7 @@ function frame(now: number): void {
     hpFoe,
     ammo,
     pipper,
+    gView: viewOf(flying ? body : restBody()),
   });
   world.render();
   requestAnimationFrame(frame);
@@ -220,6 +238,17 @@ $('rematch').addEventListener('click', () => {
   startFlight();
 });
 $('to-menu').addEventListener('click', endFlight);
+const onSetting = (id: string, ev: string, apply: (el: HTMLInputElement & HTMLSelectElement) => void): void => {
+  $<HTMLInputElement & HTMLSelectElement>(id).addEventListener(ev, (e) => {
+    apply(e.target as HTMLInputElement & HTMLSelectElement);
+    persist();
+    applySettings();
+  });
+};
+onSetting('set-sens', 'input', (el) => (save.settings.sensitivity = Math.min(2, Math.max(0.5, Number(el.value)))));
+onSetting('set-invert', 'change', (el) => (save.settings.invertPitch = el.checked));
+onSetting('set-quality', 'change', (el) => (save.settings.quality = el.value as typeof save.settings.quality));
+onSetting('set-motion', 'change', (el) => (save.settings.reducedMotion = el.checked));
 $<HTMLSelectElement>('assist').addEventListener('change', (e) => {
   save.settings.assist = (e.target as HTMLSelectElement).value as Assist;
   assist = save.settings.assist;
@@ -236,6 +265,7 @@ $<HTMLInputElement>('import-file').addEventListener('change', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && flying) endFlight();
   if (e.code === 'Enter' && !flying) startFlight();
+  if (e.code === 'KeyM') breath.muted = !breath.muted;
 });
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {

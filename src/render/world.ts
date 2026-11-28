@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { FlightState } from '../flight/model';
+import type { Quality } from '../core/save';
 import { aimAt, clampHead, stepHead, type Head } from '../flight/head';
 
 /**
@@ -14,12 +15,14 @@ export class World {
   private readonly headNode = new THREE.Group();
   private head: Head = { yaw: 0, pitch: 0 };
   private readonly sea: THREE.Mesh;
+  private readonly clouds: THREE.Group[] = [];
+  private pixelCap = 1.5;
   private readonly bogey: THREE.Group;
   readonly bogeyPos = new THREE.Vector3();
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.pixelCap));
     const sky = new THREE.Color(0x8fb8e0);
     this.scene.background = sky;
     this.scene.fog = new THREE.Fog(sky, 4000, 38000);
@@ -43,6 +46,13 @@ export class World {
     cockpit.position.set(0, 1.2, 0); // fixed to the airframe: the head turns, the canopy does not
     this.aircraft.add(this.headNode, cockpit);
     this.scene.add(this.aircraft);
+  }
+
+  /** Graphics tier: render resolution and how many clouds are drawn. */
+  setQuality(q: Quality): void {
+    this.pixelCap = q === 'low' ? 1 : q === 'medium' ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.pixelCap));
+    this.clouds.forEach((c, i) => (c.visible = q === 'high' || (q === 'medium' && i % 2 === 0)));
   }
 
   resize(w: number, h: number): void {
@@ -127,6 +137,7 @@ export class World {
       }
       c.position.set((rnd() - 0.5) * 70000, 1800 + rnd() * 3500, (rnd() - 0.5) * 70000);
       this.scene.add(c);
+      this.clouds.push(c);
     }
   }
 

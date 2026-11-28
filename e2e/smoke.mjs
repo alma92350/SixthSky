@@ -36,6 +36,12 @@ for (const [name, ctxOpts] of [
   await page.goto(base);
   check(await page.locator('#fly').isVisible(), `${name}: menu shows Fly`);
   await page.screenshot({ path: `${outDir}/${name}-menu.png` });
+  // Settings: change graphics quality and reduced motion, expect them saved.
+  await page.click('#settings summary');
+  await page.selectOption('#set-quality', 'low');
+  await page.check('#set-motion');
+  const st = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}').settings);
+  check(st?.quality === 'low' && st?.reducedMotion === true, `${name}: settings saved (${st?.quality}, reduced motion ${st?.reducedMotion})`);
   await page.click('#fly');
   if (name === 'desktop') {
     await page.keyboard.down('KeyS');
