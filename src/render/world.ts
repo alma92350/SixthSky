@@ -60,7 +60,8 @@ export class World {
    */
   update(s: FlightState, dt: number, look: Head = { yaw: 0, pitch: 0 }, padlock = false): void {
     this.aircraft.position.set(s.x, s.y, s.z);
-    this.aircraft.rotation.set(s.pitch, -s.heading, -s.roll, 'YXZ');
+    // The nose points above the flight path by the angle of attack.
+    this.aircraft.rotation.set(s.pitch + s.aoa, -s.heading, -s.roll, 'YXZ');
     this.aircraft.updateMatrixWorld(true);
     const goal = padlock ? aimAt(this.aircraft.worldToLocal(this.bogeyPos.clone())) : clampHead(look);
     this.head = stepHead(this.head, goal, dt);

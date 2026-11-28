@@ -16,11 +16,12 @@
     <canvas id="view" aria-label="Cockpit view"></canvas>
 
     <div id="hud" aria-hidden="true">
-      <div class="fpm"></div>
+      <div class="fpm" id="hud-fpm"></div>
       <div class="hud-left"><span id="hud-speed">0</span><small>KTS</small></div>
       <div class="hud-right"><span id="hud-alt">0</span><small>FT</small></div>
       <div class="hud-top"><span id="hud-hdg">000</span></div>
-      <div class="hud-bottom"><span id="hud-g">1.0 G</span> · <span id="hud-thr">60%</span></div>
+      <div class="hud-bottom"><span id="hud-g">1.0 G</span> · AoA <span id="hud-aoa">0°</span> · <span id="hud-thr">60%</span></div>
+      <div id="hud-stall" hidden>STALL</div>
       <div id="hud-box" hidden></div>
     </div>
     <div id="vignette"></div>
@@ -38,6 +39,7 @@
       <p class="tag">First-person sixth-generation dogfights. Early build.</p>
       <p id="pilot"></p>
       <button id="fly" class="primary">Fly</button>
+      <label class="hint">Flight assist <select id="assist"><option value="assisted">Assisted (cannot stall)</option><option value="standard">Standard</option><option value="manual">Full manual (departures)</option></select></label>
       <div class="row">
         <button id="install" hidden>Install app</button>
         <button id="export">Export progress</button>

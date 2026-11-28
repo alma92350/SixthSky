@@ -29,6 +29,8 @@ body.in-flight #menu { display: none; }
 body.in-flight #hud { display: block; }
 #hud small { display: block; font-size: 11px; opacity: 0.8; margin-top: 2px; }
 .fpm { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; border: 2px solid var(--hud); border-radius: 50%; }
+#hud-stall { position: absolute; left: 50%; top: 28%; transform: translateX(-50%); color: #ff5a4a; font-weight: 700; letter-spacing: 0.2em; animation: blink 0.5s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0.2; } }
 .fpm::before, .fpm::after { content: ''; position: absolute; top: 10px; width: 14px; height: 2px; background: var(--hud); }
 .fpm::before { left: -16px; }
 .fpm::after { right: -16px; }

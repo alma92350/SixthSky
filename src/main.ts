@@ -2,7 +2,7 @@ import './ui/style.css';
 import { exportText, importText, SaveStore, shouldRemindExport, type SaveData } from './core/save';
 import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
-import { initialState, step, type FlightState } from './flight/model';
+import { F47_GAME, initialState, isStalled, step, type Assist, type FlightState } from './flight/model';
 import { World } from './render/world';
 import { Hud } from './ui/hud';
 import { Controls } from './ui/input';
@@ -24,6 +24,7 @@ const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('
 
 let flight: FlightState = initialState();
 let flying = false;
+let assist: Assist = 'assisted';
 let flightSeconds = 0;
 let last = performance.now();
 const STEP = 1 / 120; // fixed physics step, independent of frame rate
@@ -33,6 +34,8 @@ function applySettings(): void {
   controls.invertPitch = save.settings.invertPitch;
   controls.sensitivity = save.settings.sensitivity;
   hud.reducedMotion = save.settings.reducedMotion;
+  assist = save.settings.assist;
+  $<HTMLSelectElement>('assist').value = assist;
 }
 
 function resize(): void {
@@ -112,14 +115,17 @@ function frame(now: number): void {
     const input = controls.update(dt);
     acc += dt;
     while (acc >= STEP) {
-      flight = step(flight, input, STEP);
+      flight = step(flight, input, STEP, F47_GAME, assist);
       acc -= STEP;
     }
     flightSeconds += dt;
     if (flight.crashed) $('crashed').hidden = false;
   }
   world.update(flight, dt, flying ? controls.look : undefined, flying && controls.padlock);
-  hud.update(flight, controls.state.throttle, world.bogeyOnScreen(window.innerWidth, window.innerHeight));
+  hud.update(flight, controls.state.throttle, world.bogeyOnScreen(window.innerWidth, window.innerHeight), {
+    stalled: flying && isStalled(flight),
+    fpmDropPx: (Math.tan(flight.aoa) / Math.tan((world.camera.fov * Math.PI) / 360)) * (window.innerHeight / 2),
+  });
   world.render();
   requestAnimationFrame(frame);
 }
@@ -130,6 +136,11 @@ $('pause').addEventListener('click', endFlight);
 $('crashed').addEventListener('click', () => {
   endFlight();
   startFlight();
+});
+$<HTMLSelectElement>('assist').addEventListener('change', (e) => {
+  save.settings.assist = (e.target as HTMLSelectElement).value as Assist;
+  assist = save.settings.assist;
+  persist();
 });
 $('install').addEventListener('click', () => void promptInstall().then(renderMenu));
 $('export').addEventListener('click', downloadSave);
