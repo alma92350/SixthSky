@@ -1,4 +1,4 @@
-import { deserialize, exportText, importText, newSave, SAVE_KEY, SAVE_VERSION, SaveStore, serialize, shouldRemindExport } from '../src/core/save';
+import { BACKUP_KEY, deserialize, exportText, importText, newSave, SAVE_KEY, SAVE_VERSION, SaveStore, serialize, shouldRemindExport } from '../src/core/save';
 import type { KeyValueStore } from '../src/core/storage';
 
 class MemoryStore implements KeyValueStore {
@@ -74,6 +74,31 @@ describe('saves', () => {
     const b = new SaveStore(broken);
     expect(b.load().version).toBe(SAVE_VERSION);
     expect(b.write(b.load())).toBe(false);
+  });
+
+  it('never overwrites a save from a newer build', () => {
+    const mem = new MemoryStore();
+    const future = JSON.stringify({ version: SAVE_VERSION + 1, pilot: { callsign: 'Ace' } });
+    mem.setItem(SAVE_KEY, future);
+    const store = new SaveStore(mem);
+    const s = store.load();
+    expect(store.problem).toBe('future');
+    expect(store.write(s)).toBe(false);
+    expect(mem.getItem(SAVE_KEY)).toBe(future);
+    // An explicit import replaces it and lifts the protection.
+    expect(store.replace(s)).toBe(true);
+    expect(store.problem).toBeNull();
+    expect(mem.getItem(SAVE_KEY)).not.toBe(future);
+  });
+
+  it('backs up a corrupt save before starting fresh', () => {
+    const mem = new MemoryStore();
+    mem.setItem(SAVE_KEY, '{broken');
+    const store = new SaveStore(mem);
+    expect(store.load().version).toBe(SAVE_VERSION);
+    expect(store.problem).toBe('corrupt');
+    expect(mem.getItem(BACKUP_KEY)).toBe('{broken');
+    expect(store.write(store.load())).toBe(true);
   });
 
   it('reminds to export after two weeks of play', () => {

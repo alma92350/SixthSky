@@ -78,6 +78,7 @@ function renderMenu(): void {
   $('install').hidden = isStandalone() || !canPromptInstall();
   $('install-ios').hidden = isStandalone() || !isIOS();
   $('reminder').hidden = !shouldRemindExport(save);
+  $('save-warning').hidden = saves.problem !== 'future';
 }
 
 function downloadSave(): void {
@@ -100,7 +101,7 @@ async function importSave(file: File): Promise<void> {
   }
   if (!confirm(`Replace your progress with this save (${r.save.pilot.callsign}, level ${r.save.pilot.level})?`)) return;
   save = r.save;
-  persist();
+  saves.replace(save);
   applySettings();
   renderMenu();
 }

@@ -17,7 +17,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 ```bash
 npm install
 npm run dev          # http://localhost:5173
-npm test             # Vitest, 16 tests
+npm test             # Vitest, 18 tests
 npm run build        # tsc --noEmit + vite build → dist/ (includes version.json)
 npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.mjs
                      # desktop + phone smoke test against `vite preview`; screenshots in e2e/screenshots/
@@ -77,6 +77,9 @@ Each item lists its PRD requirement and a done-when check.
 - **Desktop mouse:** no mouse flying yet (keyboard and gamepad only).
 - **HUD text:** English only; the PRD wants English + French at the public beta (DataCenterMania has an i18n module to copy).
 - **Save storage:** localStorage for now. Move replays and large data to IndexedDB when they arrive (PRD: Progress and saves).
+- **Flight model cannot loop:** the flight-path angle is clamped to ±1.5 rad (`model.ts`), so a sustained pull pins the jet at 86° nose-up. Move to a full-attitude (quaternion) model before building the AI and padlock view.
+- **Save protection:** a save from a newer build is never overwritten (writes refused, menu warning); a corrupt save is backed up to `sixthsky.save.backup`. A future `/beta/` deploy shares the same origin and key, so consider a separate key for it.
+- **Service worker:** only OK responses are cached; hashed `assets/` are cache-first, everything else network-first. Old hashed assets are never pruned from `sixthsky-v1`.
 - **Export reminder:** after 3 flights and 14 days without an export; QR-code transfer (FR-24) is not built yet.
 
 ## 7. Open decisions (ask the owner, do not decide alone)
