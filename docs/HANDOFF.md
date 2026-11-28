@@ -1,6 +1,6 @@
 # Handoff: Sixth Sky development
 
-Last updated: 2026-11-28, after the flight model v2 commit (stage 1b in progress).
+Last updated: 2026-11-28, after the AI opponent commit (stage 1b in progress).
 Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement IDs FR-xx).
 
 ## 1. Where the project stands
@@ -8,6 +8,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 - **Stage 1a (Foundations) is done.** Build, tests, deploy, auto-update, offline/install, versioned saves with export/import, and a first flyable cockpit scene all work.
 - **Stage 1b has started:** padlock view (FR-02) and head/airframe separation are done (hold V / Space / LOCK button; drag the view to free-look).
 - **Flight model v2 is done** (FR-13): angle of attack, stall, three assist levels (menu selector, saved in `settings.assist`, default Assisted), departure in manual, thrust vectoring (`J50_GAME`). Nose attitude = flight path + AoA; the HUD flight-path marker drops below centre by the AoA; STALL warning.
+- **AI opponent is done** (`src/sim/`): a seeded, deterministic bot flies the same flight model and inputs as the player. In the game the bogey is now this bot (no weapons yet, so it cannot hurt you).
 - **Next is stage 1b (Flight prototype), Mar–Jun 2027 in the PRD.** Its gate: a Duel against one AI jet runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android, and a touch-control playtest scores 4 of 5.
 - The game is **browser-only with no backend**, deployed from this repo to GitHub Pages: https://alma92350.github.io/SixthSky/
 - GitHub Pages is enabled (`gh-pages`, `/ (root)`) and the site is deployed from `main`.
@@ -19,7 +20,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 ```bash
 npm install
 npm run dev          # http://localhost:5173
-npm test             # Vitest, 29 tests
+npm test             # Vitest, 39 tests
 npm run build        # tsc --noEmit + vite build → dist/ (includes version.json)
 npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.mjs
                      # desktop + phone smoke test against `vite preview`; screenshots in e2e/screenshots/
@@ -34,6 +35,7 @@ npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.
 | `src/main.ts` | Glue: menu, flight loop (fixed 120 Hz physics step), save/export/import wiring, install button, update watcher, service worker registration | Will need splitting into `src/game/` (session, modes) as features grow |
 | `src/flight/model.ts` | Pure point-mass flight model: stick commands G, AoA (rate-limited) produces it through a lift curve; bank aims lift; thrust, parasite + induced + stall drag, gravity. `step(state, input, dt, airframe, assist)` | `F47_GAME` / `J50_GAME` constants are gameplay values. No sideslip or true spins; vectoring is a lift/authority term, not a separate nozzle model |
 | `src/flight/head.ts` | Pure head model: neck limits, `aimAt` (target in airframe frame → head angles), `stepHead` smoothing | Tested in `tests/head.test.ts` |
+| `src/sim/` | Pure, deterministic simulation. `rng.ts` seeded RNG; `geom.ts` vectors, velocity, nose direction; `guns.ts` minimal hit-scan guns model + lead computing (stub for FR-08); `bot.ts` `createBot(seed, skill)` controller (lead pursuit, defensive break, physics-based ground avoidance, range-aware throttle) and `straightFlier`; `duel.ts` `DuelSim` / `runDuel` guns-only duel with hp and ammo, `headOn` / `tailChase` scenarios; `types.ts` `Controller` | Tests in `tests/bot.test.ts`. A `Controller` is `(me, foe, dt) => {input, fire}`: the same shape a replay or a network peer can implement |
 | `src/render/world.ts` | three.js `WebGLRenderer`, sea that follows the player, seeded islands and clouds, `aircraft` group holding a `headNode` (camera) and the cockpit (fixed to the airframe), one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
 | `src/ui/hud.ts` | DOM HUD over the canvas: speed (kt), altitude (ft), heading, G, throttle, bogey box with range (nm), G vignette via CSS variables | Units are hard-coded imperial for now |
 | `src/ui/input.ts` | `Controls`: keyboard, Gamepad API, touch stick (left 45% of the screen) and throttle slider; response curve and sensitivity | Drag down = pull, like a real stick. Also free-look (drag on the canvas, springs back) and padlock (V / Space / gamepad RB / LOCK button) |
@@ -62,7 +64,7 @@ Each item lists its PRD requirement and a done-when check.
 
 1. ~~Padlock view (FR-02)~~ and ~~separate head from airframe~~: done. Still to do: verify on real phones, tune neck limits and smoothing (`NECK`, `rate` in `head.ts`), and add a Playwright check for padlock.
 2. ~~Flight model v2~~: done. Still to do: playtest the three assist levels by feel (constants `aoaMax`, `aoaRate`, `stallDrag`, `departure` in `model.ts`), hook J50/Su-X airframes into aircraft selection, add a recovery hint in manual.
-3. **AI opponent for the Duel.** A deterministic bot (seeded RNG) that uses the same flight model and inputs: pursuit, lead/lag, defensive break. Put it in `src/sim/`. Done when: a bot-vs-bot run in a test is reproducible and the bot can win a guns-only duel against a scripted straight flier.
+3. ~~AI opponent for the Duel~~: done. Still to do: difficulty tiers beyond `SKILL_NORMAL` / `SKILL_EASY`, offensive/defensive vertical moves (high yo-yo, scissors), a bot that uses missiles once item 4 lands, bot-vs-bot balance runs for the J-50.
 4. **Guns and a short-range missile (FR-08, minimal).** Gun with lead-computing pipper, one IR missile with a simple seeker and envelope; hits and kills; Duel mode loop (fight → result → menu). Done when: a Duel can be won or lost on phone and desktop.
 5. **G effects v2 (FR-04).** Grey-out → tunnel → blackout driven by sustained G with recovery time, breathing audio (Web Audio), reduced-motion setting already in the save.
 6. **Touch polish.** Gyro aiming option (DeviceOrientation; iOS needs a permission tap), larger hit areas, one-handed layout. Then run the touch playtest for the gate.
@@ -74,7 +76,7 @@ Each item lists its PRD requirement and a done-when check.
 - **iOS home-screen icon:** iOS ignores SVG `apple-touch-icon`. Add `apple-touch-icon.png` (180×180) and PNG manifest icons (192, 512, maskable 512), as IronVanguard does.
 - **Bundle size:** about 514 kB (134 kB gzipped), mostly three.js. The size warning is raised to 1,500 kB in `vite.config.ts`; revisit with code splitting when content grows.
 - **Renderer:** `WebGLRenderer` for now. The PRD targets the three.js WebGPU renderer with WebGL2 fallback; switch once visuals need it and test on iOS 26 Safari.
-- **Bogey:** scenery only (fixed orbit), shown with a HUD box; no AI, no weapons, no collision.
+- **Bogey:** flown by the bot, shown with a HUD box. It has no weapons in the game yet (the guns model exists only in `src/sim/` and is not wired to the player), no collision, and after a pass it may fly far away: no re-engage-range logic or AI-side "respawn".
 - **Flight model:** no sideslip, true spin or terrain collision (only sea level). Crash = altitude ≤ 0. Roll is applied about the flight path, not the body axis (fine below the stall, approximate in a cobra).
 - **Assist selector** sits in the menu for now; the full settings screen (item 8) should absorb it.
 - **Desktop mouse:** no mouse flying yet (keyboard and gamepad only).

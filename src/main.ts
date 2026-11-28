@@ -4,6 +4,9 @@ import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
 import { F47_GAME, initialState, isStalled, step, type Assist, type FlightState } from './flight/model';
 import { World } from './render/world';
+import { createBot } from './sim/bot';
+import { fighterAt } from './sim/duel';
+import type { Controller } from './sim/types';
 import { Hud } from './ui/hud';
 import { Controls } from './ui/input';
 import { canPromptInstall, isIOS, isStandalone, onInstallAvailabilityChange, promptInstall, watchInstallPrompt } from './ui/install';
@@ -23,6 +26,9 @@ const hud = new Hud();
 const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('view'), $('padlock'));
 
 let flight: FlightState = initialState();
+const newFoe = (): FlightState => fighterAt(0, 3200, -6000, Math.PI);
+let foe: FlightState = newFoe();
+let foeBrain: Controller = createBot(1);
 let flying = false;
 let assist: Assist = 'assisted';
 let flightSeconds = 0;
@@ -61,6 +67,8 @@ function endFlight(): void {
 
 function startFlight(): void {
   flight = initialState();
+  foe = newFoe();
+  foeBrain = createBot(save.stats.flights + 1); // seeded: the same flight number gives the same opponent
   flightSeconds = 0;
   flying = true;
   acc = 0;
@@ -116,12 +124,13 @@ function frame(now: number): void {
     acc += dt;
     while (acc >= STEP) {
       flight = step(flight, input, STEP, F47_GAME, assist);
+      foe = step(foe, foeBrain(foe, flight, STEP).input, STEP, F47_GAME, 'standard');
       acc -= STEP;
     }
     flightSeconds += dt;
     if (flight.crashed) $('crashed').hidden = false;
   }
-  world.update(flight, dt, flying ? controls.look : undefined, flying && controls.padlock);
+  world.update(flight, dt, foe, flying ? controls.look : undefined, flying && controls.padlock);
   hud.update(flight, controls.state.throttle, world.bogeyOnScreen(window.innerWidth, window.innerHeight), {
     stalled: flying && isStalled(flight),
     fpmDropPx: (Math.tan(flight.aoa) / Math.tan((world.camera.fov * Math.PI) / 360)) * (window.innerHeight / 2),

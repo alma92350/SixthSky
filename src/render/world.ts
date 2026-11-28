@@ -15,7 +15,6 @@ export class World {
   private head: Head = { yaw: 0, pitch: 0 };
   private readonly sea: THREE.Mesh;
   private readonly bogey: THREE.Group;
-  private bogeyAngle = 0;
   readonly bogeyPos = new THREE.Vector3();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -55,10 +54,11 @@ export class World {
   }
 
   /**
+   * @param foe the opponent's flight state
    * @param look free-look offset from the controls (head angles); ignored while padlocking
    * @param padlock true to swing the head toward the bogey
    */
-  update(s: FlightState, dt: number, look: Head = { yaw: 0, pitch: 0 }, padlock = false): void {
+  update(s: FlightState, dt: number, foe: FlightState, look: Head = { yaw: 0, pitch: 0 }, padlock = false): void {
     this.aircraft.position.set(s.x, s.y, s.z);
     // The nose points above the flight path by the angle of attack.
     this.aircraft.rotation.set(s.pitch + s.aoa, -s.heading, -s.roll, 'YXZ');
@@ -69,11 +69,10 @@ export class World {
     // The sea follows the player so it never ends.
     this.sea.position.set(Math.round(s.x / 1000) * 1000, 0, Math.round(s.z / 1000) * 1000);
 
-    this.bogeyAngle += dt * 0.06;
-    const r = 6000;
-    this.bogeyPos.set(Math.cos(this.bogeyAngle) * r, 3200, Math.sin(this.bogeyAngle) * r - 8000);
+    // The bogey is a real flight-model jet flown by the AI.
+    this.bogeyPos.set(foe.x, foe.y, foe.z);
     this.bogey.position.copy(this.bogeyPos);
-    this.bogey.rotation.set(0, -this.bogeyAngle, -0.5, 'YXZ');
+    this.bogey.rotation.set(foe.pitch + foe.aoa, -foe.heading, -foe.roll, 'YXZ');
     this.aircraft.updateMatrixWorld(true);
   }
 
@@ -129,12 +128,12 @@ export class World {
     const g = new THREE.Group();
     const mat = new THREE.MeshLambertMaterial({ color, flatShading: true });
     const shape = new THREE.Shape();
-    shape.moveTo(0, -9);
-    shape.lineTo(7, 5);
-    shape.lineTo(3, 4);
-    shape.lineTo(0, 6);
-    shape.lineTo(-3, 4);
-    shape.lineTo(-7, 5);
+    shape.moveTo(0, 9); // nose; the mesh is rotated so +y of the shape points forward (-z)
+    shape.lineTo(7, -5);
+    shape.lineTo(3, -4);
+    shape.lineTo(0, -6);
+    shape.lineTo(-3, -4);
+    shape.lineTo(-7, -5);
     shape.closePath();
     const wing = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.8, bevelEnabled: false }), mat);
     wing.rotation.x = -Math.PI / 2;
