@@ -9,7 +9,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 - **Stage 1b has started:** padlock view (FR-02) and head/airframe separation are done (hold V / Space / LOCK button; drag the view to free-look).
 - **Next is stage 1b (Flight prototype), Mar–Jun 2027 in the PRD.** Its gate: a Duel against one AI jet runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android, and a touch-control playtest scores 4 of 5.
 - The game is **browser-only with no backend**, deployed from this repo to GitHub Pages: https://alma92350.github.io/SixthSky/
-- **Owner action pending:** GitHub Pages must be enabled once (Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`). The deploy workflow already pushes `gh-pages` successfully; if the URL returns 404, this setting is why.
+- GitHub Pages is enabled (`gh-pages`, `/ (root)`) and the site is deployed from `main`.
 - Reference projects by the same owner, whose patterns this repo copies: [DataCenterMania](https://github.com/alma92350/DataCenterMania) (build, tests, deploy, `version.json` updates, save migrations, playtest scripts) and [IronVanguard](https://github.com/alma92350/IronVanguard) (first-person three.js game with WebXR on Quest 2, touch and PC controls). Look there before inventing a new pattern.
 - The PRD's living version (editable doc) is linked at the top of `docs/PRD.md`. The repo copy is a snapshot; if the owner changes the design, ask for a fresh export.
 
