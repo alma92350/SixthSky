@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import type { FlightState } from '../flight/model';
+import { aimAt, clampHead, stepHead, type Head } from '../flight/head';
 
-/** Sea, islands, clouds, a cockpit fixed to the camera, and one orbiting bogey to look at. */
+/**
+ * Sea, islands, clouds and one orbiting bogey. The airframe (with the cockpit fixed to it) is a
+ * group; the camera sits on a head node inside it that can turn within neck limits (FR-02).
+ */
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(72, 1, 0.05, 60000);
+  readonly aircraft = new THREE.Group();
+  private readonly headNode = new THREE.Group();
+  private head: Head = { yaw: 0, pitch: 0 };
   private readonly sea: THREE.Mesh;
   private readonly bogey: THREE.Group;
   private bogeyAngle = 0;
@@ -31,8 +38,12 @@ export class World {
     this.addClouds();
     this.bogey = this.makeJet(0x6b6f76);
     this.scene.add(this.bogey);
-    this.camera.add(this.makeCockpit());
-    this.scene.add(this.camera);
+    this.headNode.position.set(0, 1.2, 0);
+    this.headNode.add(this.camera);
+    const cockpit = this.makeCockpit();
+    cockpit.position.set(0, 1.2, 0); // fixed to the airframe: the head turns, the canopy does not
+    this.aircraft.add(this.headNode, cockpit);
+    this.scene.add(this.aircraft);
   }
 
   resize(w: number, h: number): void {
@@ -43,9 +54,17 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  update(s: FlightState, dt: number): void {
-    this.camera.position.set(s.x, s.y + 1.2, s.z);
-    this.camera.rotation.set(s.pitch, -s.heading, -s.roll, 'YXZ');
+  /**
+   * @param look free-look offset from the controls (head angles); ignored while padlocking
+   * @param padlock true to swing the head toward the bogey
+   */
+  update(s: FlightState, dt: number, look: Head = { yaw: 0, pitch: 0 }, padlock = false): void {
+    this.aircraft.position.set(s.x, s.y, s.z);
+    this.aircraft.rotation.set(s.pitch, -s.heading, -s.roll, 'YXZ');
+    this.aircraft.updateMatrixWorld(true);
+    const goal = padlock ? aimAt(this.aircraft.worldToLocal(this.bogeyPos.clone())) : clampHead(look);
+    this.head = stepHead(this.head, goal, dt);
+    this.headNode.rotation.set(this.head.pitch, this.head.yaw, 0, 'YXZ');
     // The sea follows the player so it never ends.
     this.sea.position.set(Math.round(s.x / 1000) * 1000, 0, Math.round(s.z / 1000) * 1000);
 
@@ -54,6 +73,7 @@ export class World {
     this.bogeyPos.set(Math.cos(this.bogeyAngle) * r, 3200, Math.sin(this.bogeyAngle) * r - 8000);
     this.bogey.position.copy(this.bogeyPos);
     this.bogey.rotation.set(0, -this.bogeyAngle, -0.5, 'YXZ');
+    this.aircraft.updateMatrixWorld(true);
   }
 
   render(): void {
@@ -64,7 +84,8 @@ export class World {
   bogeyOnScreen(w: number, h: number): { x: number; y: number; dist: number } | null {
     const p = this.bogeyPos.clone().project(this.camera);
     if (p.z > 1) return null;
-    return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, dist: this.bogeyPos.distanceTo(this.camera.position) };
+    const eye = this.camera.getWorldPosition(new THREE.Vector3());
+    return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, dist: this.bogeyPos.distanceTo(eye) };
   }
 
   private addIslands(): void {

@@ -20,7 +20,7 @@ let save: SaveData = saves.load();
 
 const world = new World($<HTMLCanvasElement>('view'));
 const hud = new Hud();
-const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'));
+const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('view'), $('padlock'));
 
 let flight: FlightState = initialState();
 let flying = false;
@@ -118,7 +118,7 @@ function frame(now: number): void {
     flightSeconds += dt;
     if (flight.crashed) $('crashed').hidden = false;
   }
-  world.update(flight, dt);
+  world.update(flight, dt, flying ? controls.look : undefined, flying && controls.padlock);
   hud.update(flight, controls.state.throttle, world.bogeyOnScreen(window.innerWidth, window.innerHeight));
   world.render();
   requestAnimationFrame(frame);

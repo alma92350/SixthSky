@@ -1,4 +1,5 @@
 import type { FlightInput } from '../flight/model';
+import type { Head } from '../flight/head';
 
 /**
  * One input state fed by keyboard, touch (left-thumb stick + right-side throttle) and gamepads.
@@ -8,10 +9,21 @@ export class Controls {
   readonly state: FlightInput = { pitch: 0, roll: 0, throttle: 0.6 };
   private keys = new Set<string>();
   private stick = { active: false, id: -1, x0: 0, y0: 0, dx: 0, dy: 0 };
+  /** Free-look offset set by dragging the view; springs back to centre on release. */
+  readonly look: Head = { yaw: 0, pitch: 0 };
+  /** True while V / Space / the padlock button is held. */
+  padlock = false;
+  private lookDrag = { active: false, id: -1, x: 0, y: 0 };
   invertPitch = false;
   sensitivity = 1;
 
-  constructor(private readonly stickEl: HTMLElement, private readonly knobEl: HTMLElement, private readonly throttleEl: HTMLInputElement) {
+  constructor(
+    private readonly stickEl: HTMLElement,
+    private readonly knobEl: HTMLElement,
+    private readonly throttleEl: HTMLInputElement,
+    lookEl: HTMLElement,
+    padlockEl: HTMLElement,
+  ) {
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
@@ -36,8 +48,40 @@ export class Controls {
     };
     stickEl.addEventListener('pointerup', release);
     stickEl.addEventListener('pointercancel', release);
+    // Free-look: drag the view (mouse anywhere, finger on the right side; the left side is the stick).
+    lookEl.addEventListener('pointerdown', (e) => {
+      if (this.lookDrag.active) return;
+      this.lookDrag = { active: true, id: e.pointerId, x: e.clientX, y: e.clientY };
+      lookEl.setPointerCapture(e.pointerId);
+    });
+    lookEl.addEventListener('pointermove', (e) => {
+      if (!this.lookDrag.active || e.pointerId !== this.lookDrag.id) return;
+      this.look.yaw -= (e.clientX - this.lookDrag.x) * 0.006;
+      this.look.pitch += (e.clientY - this.lookDrag.y) * 0.006 * (this.invertPitch ? -1 : 1);
+      this.lookDrag.x = e.clientX;
+      this.lookDrag.y = e.clientY;
+    });
+    const lookEnd = (e: PointerEvent) => {
+      if (e.pointerId === this.lookDrag.id) this.lookDrag.active = false;
+    };
+    lookEl.addEventListener('pointerup', lookEnd);
+    lookEl.addEventListener('pointercancel', lookEnd);
+
+    let padPointer = false;
+    padlockEl.addEventListener('pointerdown', (e) => {
+      padPointer = true;
+      padlockEl.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    const padEnd = () => (padPointer = false);
+    padlockEl.addEventListener('pointerup', padEnd);
+    padlockEl.addEventListener('pointercancel', padEnd);
+    this.padlockPointer = () => padPointer;
+
     throttleEl.addEventListener('input', () => (this.state.throttle = Number(throttleEl.value) / 100));
   }
+
+  private padlockPointer: () => boolean = () => false;
 
   /** Call once per frame. */
   update(dt: number): FlightInput {
@@ -63,6 +107,13 @@ export class Controls {
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
       if (rt || lt) this.state.throttle = Math.max(0, Math.min(1, this.state.throttle + (rt - lt) * dt * 0.6));
+    }
+
+    this.padlock = k.has('KeyV') || k.has('Space') || this.padlockPointer() || !!pad?.buttons[5]?.pressed;
+    if (!this.lookDrag.active) {
+      const back = Math.exp(-6 * dt); // free-look springs back when released
+      this.look.yaw *= back;
+      this.look.pitch *= back;
     }
 
     if (thrDelta) this.state.throttle = Math.max(0, Math.min(1, this.state.throttle + thrDelta * dt * 0.5));

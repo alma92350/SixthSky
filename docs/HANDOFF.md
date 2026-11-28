@@ -1,11 +1,12 @@
 # Handoff: Sixth Sky development
 
-Last updated: 2026-11-28, after commit `ebc1172` (stage 1a foundations).
+Last updated: 2026-11-28, after the padlock / head-separation commit (stage 1b started).
 Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement IDs FR-xx).
 
 ## 1. Where the project stands
 
 - **Stage 1a (Foundations) is done.** Build, tests, deploy, auto-update, offline/install, versioned saves with export/import, and a first flyable cockpit scene all work.
+- **Stage 1b has started:** padlock view (FR-02) and head/airframe separation are done (hold V / Space / LOCK button; drag the view to free-look).
 - **Next is stage 1b (Flight prototype), Mar–Jun 2027 in the PRD.** Its gate: a Duel against one AI jet runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android, and a touch-control playtest scores 4 of 5.
 - The game is **browser-only with no backend**, deployed from this repo to GitHub Pages: https://alma92350.github.io/SixthSky/
 - **Owner action pending:** GitHub Pages must be enabled once (Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`). The deploy workflow already pushes `gh-pages` successfully; if the URL returns 404, this setting is why.
@@ -17,7 +18,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 ```bash
 npm install
 npm run dev          # http://localhost:5173
-npm test             # Vitest, 16 tests
+npm test             # Vitest, 22 tests
 npm run build        # tsc --noEmit + vite build → dist/ (includes version.json)
 npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.mjs
                      # desktop + phone smoke test against `vite preview`; screenshots in e2e/screenshots/
@@ -31,9 +32,10 @@ npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.
 |---|---|---|
 | `src/main.ts` | Glue: menu, flight loop (fixed 120 Hz physics step), save/export/import wiring, install button, update watcher, service worker registration | Will need splitting into `src/game/` (session, modes) as features grow |
 | `src/flight/model.ts` | Pure point-mass flight model: stick commands G, bank aims lift; energy from thrust, parasite + induced drag, gravity | `F47_GAME` airframe constants are gameplay values. No AoA, stall, departure or thrust vectoring yet |
-| `src/render/world.ts` | three.js `WebGLRenderer`, sea that follows the player, seeded islands and clouds, cockpit meshes parented to the camera, one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
+| `src/flight/head.ts` | Pure head model: neck limits, `aimAt` (target in airframe frame → head angles), `stepHead` smoothing | Tested in `tests/head.test.ts` |
+| `src/render/world.ts` | three.js `WebGLRenderer`, sea that follows the player, seeded islands and clouds, `aircraft` group holding a `headNode` (camera) and the cockpit (fixed to the airframe), one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
 | `src/ui/hud.ts` | DOM HUD over the canvas: speed (kt), altitude (ft), heading, G, throttle, bogey box with range (nm), G vignette via CSS variables | Units are hard-coded imperial for now |
-| `src/ui/input.ts` | `Controls`: keyboard, Gamepad API, touch stick (left 45% of the screen) and throttle slider; response curve and sensitivity | Drag down = pull, like a real stick |
+| `src/ui/input.ts` | `Controls`: keyboard, Gamepad API, touch stick (left 45% of the screen) and throttle slider; response curve and sensitivity | Drag down = pull, like a real stick. Also free-look (drag on the canvas, springs back) and padlock (V / Space / gamepad RB / LOCK button) |
 | `src/ui/install.ts` | `beforeinstallprompt` capture, standalone and iOS detection | |
 | `src/ui/updater.ts` | Polls `version.json` (start, every 10 min, on tab return), shows "Update ready"; reload only when not flying | |
 | `src/core/save.ts` | `SaveData`, `SAVE_VERSION = 1`, migrations table, `normalize`, export/import with a tag, `SaveStore`, export reminder | **Any shape change: bump `SAVE_VERSION`, add a migration and a test** |
@@ -57,15 +59,14 @@ npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.
 
 Each item lists its PRD requirement and a done-when check.
 
-1. **Padlock view (FR-02).** Hold a key / tap a button to swing the pilot's head toward the bogey, with clamped neck limits, cockpit staying fixed to the airframe. Done when: the target stays in view through a hard turn on desktop and phone.
-2. **Separate head from airframe.** Today the camera *is* the airframe. Introduce an aircraft object and a head transform inside it (also needed for WebXR later; copy the IronVanguard approach). Done when: free-look (mouse drag / touch drag on the right side) works without changing the flight path.
-3. **Flight model v2.** Add angle of attack, stall and the three assist levels from the PRD (FR-13: Assisted = auto-trim + stall protection, Standard, Full Manual), plus thrust vectoring for agile jets. Keep it pure and extend `tests/flight.test.ts` (turn rates, energy loss, stall recovery). Done when: tests pass and Assisted mode cannot stall.
-4. **AI opponent for the Duel.** A deterministic bot (seeded RNG) that uses the same flight model and inputs: pursuit, lead/lag, defensive break. Put it in `src/sim/`. Done when: a bot-vs-bot run in a test is reproducible and the bot can win a guns-only duel against a scripted straight flier.
-5. **Guns and a short-range missile (FR-08, minimal).** Gun with lead-computing pipper, one IR missile with a simple seeker and envelope; hits and kills; Duel mode loop (fight → result → menu). Done when: a Duel can be won or lost on phone and desktop.
-6. **G effects v2 (FR-04).** Grey-out → tunnel → blackout driven by sustained G with recovery time, breathing audio (Web Audio), reduced-motion setting already in the save.
-7. **Touch polish.** Gyro aiming option (DeviceOrientation; iOS needs a permission tap), larger hit areas, one-handed layout. Then run the touch playtest for the gate.
-8. **Performance pass.** Measure on real phones; add graphics tiers (`settings.quality` already exists in the save); port `e2e/perf-probe.mjs` from DataCenterMania.
-9. **Settings screen.** Invert pitch, sensitivity, assist level, quality, reduced motion: the fields already exist in `SaveData.settings` but there is no UI yet.
+1. ~~Padlock view (FR-02)~~ and ~~separate head from airframe~~: done. Still to do: verify on real phones, tune neck limits and smoothing (`NECK`, `rate` in `head.ts`), and add a Playwright check for padlock.
+2. **Flight model v2.** Add angle of attack, stall and the three assist levels from the PRD (FR-13: Assisted = auto-trim + stall protection, Standard, Full Manual), plus thrust vectoring for agile jets. Keep it pure and extend `tests/flight.test.ts` (turn rates, energy loss, stall recovery). Done when: tests pass and Assisted mode cannot stall.
+3. **AI opponent for the Duel.** A deterministic bot (seeded RNG) that uses the same flight model and inputs: pursuit, lead/lag, defensive break. Put it in `src/sim/`. Done when: a bot-vs-bot run in a test is reproducible and the bot can win a guns-only duel against a scripted straight flier.
+4. **Guns and a short-range missile (FR-08, minimal).** Gun with lead-computing pipper, one IR missile with a simple seeker and envelope; hits and kills; Duel mode loop (fight → result → menu). Done when: a Duel can be won or lost on phone and desktop.
+5. **G effects v2 (FR-04).** Grey-out → tunnel → blackout driven by sustained G with recovery time, breathing audio (Web Audio), reduced-motion setting already in the save.
+6. **Touch polish.** Gyro aiming option (DeviceOrientation; iOS needs a permission tap), larger hit areas, one-handed layout. Then run the touch playtest for the gate.
+7. **Performance pass.** Measure on real phones; add graphics tiers (`settings.quality` already exists in the save); port `e2e/perf-probe.mjs` from DataCenterMania.
+8. **Settings screen.** Invert pitch, sensitivity, assist level, quality, reduced motion: the fields already exist in `SaveData.settings` but there is no UI yet.
 
 ## 6. Known issues and gaps
 

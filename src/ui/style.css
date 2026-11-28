@@ -13,6 +13,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1620; tou
 button { font: inherit; color: var(--ink); background: #1c2a38; border: 1px solid #2f4357; border-radius: 10px; padding: 10px 16px; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #04121f; font-weight: 700; }
 button.ghost { background: transparent; border-color: transparent; }
+#padlock.ghost { border-color: rgba(255, 255, 255, 0.4); background: rgba(255, 255, 255, 0.1); color: var(--hud); }
 
 /* Menu */
 #menu { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center; background: linear-gradient(180deg, rgba(13, 22, 32, 0.35), rgba(13, 22, 32, 0.85)); }
@@ -61,6 +62,9 @@ body.in-flight #touch { display: block; }
 
 #pause { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 10px; display: none; font-size: 1.3rem; }
 body.in-flight #pause { display: block; }
+#padlock { position: fixed; right: 90px; bottom: 40px; display: none; width: 72px; height: 72px; border-radius: 50%; touch-action: none; user-select: none; }
+body.in-flight #padlock { display: block; }
+@media (pointer: fine) { #padlock { right: 18px; bottom: 18px; width: auto; height: auto; border-radius: 10px; } }
 #crashed { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); background: var(--panel); font-size: 1.1rem; padding: 16px 24px; }
 
 /* Update banner */
