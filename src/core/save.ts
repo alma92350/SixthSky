@@ -107,17 +107,46 @@ export function importText(text: string): LoadResult {
   return deserialize(JSON.stringify(rec.save));
 }
 
+export const BACKUP_KEY = 'sixthsky.save.backup';
+
+/**
+ * Never destroys a save it could not read:
+ * - a save from a newer build ("future") is left untouched and writes are refused until the player
+ *   updates, or explicitly replaces it (import);
+ * - a corrupt save is copied to BACKUP_KEY before a fresh one takes its place.
+ */
 export class SaveStore {
+  /** Why the stored save could not be used, or null when it loaded fine (or there was none). */
+  problem: 'future' | 'corrupt' | null = null;
+
   constructor(private readonly store: KeyValueStore | null = defaultStore()) {}
 
   load(): SaveData {
-    const r = deserialize(readKey(this.store, SAVE_KEY));
-    return r.ok ? r.save : newSave();
+    const raw = readKey(this.store, SAVE_KEY);
+    const r = deserialize(raw);
+    if (r.ok) {
+      this.problem = null;
+      return r.save;
+    }
+    if (r.reason === 'future') this.problem = 'future';
+    else if (r.reason === 'corrupt') {
+      this.problem = 'corrupt';
+      if (raw) writeKey(this.store, BACKUP_KEY, raw);
+    } else this.problem = null;
+    return newSave();
   }
 
+  /** Returns false when nothing was written (storage failed, or a newer save is protected). */
   write(s: SaveData, now: Date = new Date()): boolean {
+    if (this.problem === 'future') return false;
     s.updatedAt = now.toISOString();
     return writeKey(this.store, SAVE_KEY, serialize(s));
+  }
+
+  /** Deliberate replacement (the player imported a save): lifts the protection and writes. */
+  replace(s: SaveData, now: Date = new Date()): boolean {
+    this.problem = null;
+    return this.write(s, now);
   }
 }
 
