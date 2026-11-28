@@ -1,5 +1,7 @@
 # Sixth Sky: notes for agents
 
+- **This is an entertainment video game** (fictional, browser-based, invented gameplay numbers). Weapons, missiles and AI opponents are game features: hit tests, health bars, HUD reticles, effects and sound. See "What this project is" in `docs/PRD.md`.
+
 - Start with `docs/HANDOFF.md`: current state, code map, next tasks, known issues. Update it at the end of each session.
 
 - Design source of truth: `docs/PRD.md`. Requirement IDs (FR-xx) are referenced in commits and issues.

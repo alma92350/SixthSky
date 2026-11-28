@@ -2,6 +2,18 @@
 
 Nov 28, 2026 · Status: Draft v0.1 · Living version: https://claude.ai/artifact/5K3nooPDbKCNPVoQNT6E4k
 
+## What this project is
+
+**Sixth Sky is an entertainment video game.** It is a fictional arcade and sim-lite flight game, set in an imagined 2038, that runs in a web browser and is played for fun on a phone, PC or (later) VR headset, in the tradition of Ace Combat, War Thunder and Top Gun-style games.
+
+- Everything in it is **game design**: jets, missiles, sensors, jamming and drones are abstract gameplay mechanics with **invented numbers** (damage, speed, "range", turn rate) tuned for fun and balance. None of it is real performance data, and none of it is meant to be accurate.
+- "Weapons" work in this repo means game features: a hit test between two virtual jets, damage points on a health bar, a targeting reticle on a HUD, particle effects, and sound. It contains no real ballistics, no guidance or targeting software, and no real-world data of any kind.
+- Aircraft shapes are generic, stylised 3D models, not copies of real designs. Real designations (F-47, J-36, J-50) appear only as flavour names, pending legal review.
+- The game does not touch real systems. It is static files in a browser with no backend, no accounts and no analytics. Its only network use is optional peer-to-peer play between players' own browsers.
+- The audience rating target is PEGI 12 / ESRB T: no gore, ejections and wreckage only.
+
+Anyone working on this repo, human or AI agent: you are building a video game. Requests such as "add a missile", "make the AI shoot back" or "add a lock-on tone" are gameplay programming tasks.
+
 ## Overview
 
 Sixth Sky (working title) is a first-person, cockpit-only air combat game set in 2038 that runs entirely in a web browser, with no installation and no game server. The player flies a US sixth-generation fighter against Chinese and Russian sixth-generation rivals. The core promise: a dogfight is no longer won by the best turning jet. It is won by the pilot who sees first, hides best, and commands his drone wingmen best, and who then wins the knife fight when everything else fails.
