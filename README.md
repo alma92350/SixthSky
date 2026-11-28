@@ -4,7 +4,7 @@ First-person sixth-generation fighter dogfights in the browser: the F-47 against
 
 **Play:** https://alma92350.github.io/SixthSky/ (redeployed automatically: every push to `main` runs the tests, builds and publishes to the `gh-pages` branch)
 
-Design: [`docs/PRD.md`](docs/PRD.md)
+Design: [`docs/PRD.md`](docs/PRD.md) · Picking up development: [`docs/HANDOFF.md`](docs/HANDOFF.md)
 
 ## Status: stage 1a (foundations)
 

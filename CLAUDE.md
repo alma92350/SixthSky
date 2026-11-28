@@ -1,5 +1,7 @@
 # Sixth Sky: notes for agents
 
+- Start with `docs/HANDOFF.md`: current state, code map, next tasks, known issues. Update it at the end of each session.
+
 - Design source of truth: `docs/PRD.md`. Requirement IDs (FR-xx) are referenced in commits and issues.
 - Browser only, no backend. Never add a server, account system or analytics endpoint.
 - Stack mirrors DataCenterMania: Vite + TypeScript (strict) + three.js, Vitest in `tests/`, deploy via `.github/workflows/deploy.yml` to `gh-pages`.
