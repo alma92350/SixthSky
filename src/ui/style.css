@@ -27,7 +27,11 @@ body.in-flight #menu { display: none; }
 #hud { position: fixed; inset: 0; pointer-events: none; color: var(--hud); font: 600 18px/1 ui-monospace, 'SF Mono', Consolas, monospace; text-shadow: 0 0 4px rgba(0, 0, 0, 0.6); display: none; }
 body.in-flight #hud { display: block; }
 #hud small { display: block; font-size: 11px; opacity: 0.8; margin-top: 2px; }
-.fpm { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; border: 2px solid var(--hud); border-radius: 50%; }
+.hud-tl { position: absolute; top: 14px; left: 14px; display: grid; gap: 4px; font-size: 13px; }
+#hud-warn { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); padding: 4px 14px; border: 2px solid #ff5c4d; color: #ff5c4d; letter-spacing: 0.2em; animation: warn-blink 0.5s steps(2) infinite; }
+@keyframes warn-blink { 50% { opacity: 0.2; } }
+/* Position is set from script (translate to the projected path point); margin centres the symbol on it. */
+.fpm { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px; border: 2px solid var(--hud); border-radius: 50%; }
 .fpm::before, .fpm::after { content: ''; position: absolute; top: 10px; width: 14px; height: 2px; background: var(--hud); }
 .fpm::before { left: -16px; }
 .fpm::after { right: -16px; }

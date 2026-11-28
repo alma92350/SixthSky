@@ -1,5 +1,5 @@
 import './ui/style.css';
-import { exportText, importText, SaveStore, shouldRemindExport, type SaveData } from './core/save';
+import { exportText, importText, SaveStore, shouldRemindExport, type FlightAssist, type SaveData } from './core/save';
 import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
 import { initialState, step, type FlightState } from './flight/model';
@@ -26,6 +26,7 @@ let flight: FlightState = initialState();
 let flying = false;
 let flightSeconds = 0;
 let last = performance.now();
+const ASSIST_KEYS: Record<string, FlightAssist | undefined> = { Digit1: 'assisted', Digit2: 'standard', Digit3: 'manual' };
 const STEP = 1 / 120; // fixed physics step, independent of frame rate
 let acc = 0;
 
@@ -33,6 +34,7 @@ function applySettings(): void {
   controls.invertPitch = save.settings.invertPitch;
   controls.sensitivity = save.settings.sensitivity;
   hud.reducedMotion = save.settings.reducedMotion;
+  controls.state.assist = save.settings.assist;
 }
 
 function resize(): void {
@@ -120,7 +122,13 @@ function frame(now: number): void {
     if (flight.crashed) $('crashed').hidden = false;
   }
   world.update(flight, dt);
-  hud.update(flight, controls.state.throttle, world.bogeyOnScreen(window.innerWidth, window.innerHeight));
+  hud.update(
+    flight,
+    controls.state.throttle,
+    world.bogeyOnScreen(window.innerWidth, window.innerHeight),
+    save.settings.assist,
+    world.pathOnScreen(window.innerWidth, window.innerHeight),
+  );
   world.render();
   requestAnimationFrame(frame);
 }
@@ -143,6 +151,13 @@ $<HTMLInputElement>('import-file').addEventListener('change', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && flying) endFlight();
   if (e.code === 'Enter' && !flying) startFlight();
+  // Flight assist level (FR-13) until the settings screen exists: 1 assisted, 2 standard, 3 manual.
+  const assist = ASSIST_KEYS[e.code];
+  if (assist && flying) {
+    save.settings.assist = assist;
+    applySettings();
+    persist();
+  }
 });
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
