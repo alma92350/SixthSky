@@ -1,9 +1,17 @@
-import { createBot, SKILL_EASY, straightFlier } from '../src/sim/bot';
-import { fighterAt, headOn, runDuel, tailChase } from '../src/sim/duel';
-import { GUN, gunSolution, leadDirection } from '../src/sim/guns';
-import { dot, noseDir, norm, position, sub } from '../src/sim/geom';
+import { createBot, SKILL_EASY, SKILL_NORMAL, straightFlier } from '../src/sim/bot';
+import { DuelSim, fighterAt, headOn, runDuel, tailChase } from '../src/sim/duel';
+import { noseDir } from '../src/sim/geom';
+import { LOCK, lockOn, stepLockTime } from '../src/sim/lock';
 import { createRng } from '../src/sim/rng';
 import type { Controller } from '../src/sim/types';
+
+const ahead = (me: ReturnType<typeof fighterAt>, dist: number, side = 0) => {
+  const n = noseDir(me); // the nose sits above the flight path by the AoA
+  return fighterAt(me.x + n.x * dist + side, me.y + n.y * dist, me.z + n.z * dist, me.heading);
+};
+
+/** Flies dead straight; used to hold a fixed relative geometry. */
+const passive: Controller = () => ({ input: { pitch: 0, roll: 0, throttle: 0.6 } });
 
 describe('rng', () => {
   it('is reproducible and differs by seed', () => {
@@ -14,36 +22,93 @@ describe('rng', () => {
   });
 });
 
-describe('guns', () => {
-  const ahead = (me: ReturnType<typeof fighterAt>, dist: number, side = 0) => {
-    const n = noseDir(me); // the gun points along the nose, which sits above the flight path by the AoA
-    return fighterAt(me.x + n.x * dist + side, me.y + n.y * dist, me.z + n.z * dist, me.heading);
-  };
+describe('lock rule', () => {
+  const me = fighterAt(0, 3000, 0, 0);
 
-  it('hits a target on the nose in range and misses one off to the side or out of range', () => {
-    const me = fighterAt(0, 3000, 0, 0);
-    expect(gunSolution(me, ahead(me, 800)).hit).toBe(true);
-    expect(gunSolution(me, ahead(me, 800, 200)).hit).toBe(false);
-    expect(gunSolution(me, ahead(me, GUN.range + 300)).hit).toBe(false);
+  it('locks a target in the cone and the range band, and nothing else', () => {
+    expect(lockOn(me, ahead(me, 1500)).locked).toBe(true);
+    expect(lockOn(me, ahead(me, LOCK.minRange / 2)).locked).toBe(false); // too close
+    expect(lockOn(me, ahead(me, LOCK.range + 300)).locked).toBe(false); // too far
+    expect(lockOn(me, ahead(me, 1500, 600)).locked).toBe(false); // outside the cone
+    expect(lockOn(me, fighterAt(0, 3000, 1500, 0)).locked).toBe(false); // behind
   });
 
-  it('lead direction aims ahead of a crossing target, not at it', () => {
-    const me = fighterAt(0, 3000, 0, 0);
-    const crossing = fighterAt(-400, 3000, -700, Math.PI / 2); // crossing left to right
-    const lead = leadDirection(me, crossing);
-    const los = norm(sub(position(crossing), position(me)));
-    expect(dot(lead, los)).toBeLessThan(0.9999); // leads him
-    expect(lead.x).toBeGreaterThan(los.x); // toward where he is going (east)
+  it('counts seconds while locked and drains slowly while not', () => {
+    let t = 0;
+    for (let i = 0; i < 120; i++) t = stepLockTime(t, true, 1 / 60);
+    expect(t).toBeCloseTo(2, 6);
+    for (let i = 0; i < 120; i++) t = stepLockTime(t, false, 1 / 60);
+    expect(t).toBeCloseTo(2 - 2 * LOCK.decay, 6);
+    for (let i = 0; i < 6000; i++) t = stepLockTime(t, false, 1 / 60);
+    expect(t).toBe(0);
+  });
+});
+
+describe('validating the attacker\'s win', () => {
+  it('the attacker wins when the lock count reaches the target, not a moment before', () => {
+    // A holds the nose on a target that flies straight ahead at the same speed: a perfectly steady lock.
+    const a = fighterAt(0, 3000, 0, 0);
+    const sim = new DuelSim({ state: a, control: passive }, { state: ahead(a, 1200), control: passive });
+    sim.advance(LOCK.winSeconds - 0.1, 60);
+    expect(sim.result).toBeNull();
+    expect(sim.a.lockTime).toBeGreaterThan(LOCK.winSeconds - 0.3);
+    sim.advance(0.3, 60);
+    expect(sim.result?.winner).toBe('a');
+    expect(sim.result?.reason).toBe('lock');
+    expect(sim.result?.time).toBeGreaterThanOrEqual(LOCK.winSeconds);
+    expect(sim.result?.time).toBeLessThan(LOCK.winSeconds + 0.5);
+    expect(sim.result?.a.lockTime).toBeGreaterThanOrEqual(LOCK.winSeconds);
+    expect(sim.result?.b.lockTime).toBe(0); // the loser never held a lock
+  });
+
+  it('a lock that keeps breaking never wins: the count drains', () => {
+    // Target 1200 m ahead but 400 m off the nose line: always outside the cone.
+    const a = fighterAt(0, 3000, 0, 0);
+    const sim = new DuelSim({ state: a, control: passive }, { state: ahead(a, 1200, 600), control: passive });
+    sim.advance(41, 40);
+    expect(sim.a.lockTime).toBe(0);
+    expect(sim.result?.reason).toBe('timeout');
+    expect(sim.result?.winner).toBe('draw');
+  });
+
+  it('a quick head-on pass is not a win: the lock lasts only a few seconds and then drains', () => {
+    const [a, b] = headOn(6000, 0);
+    const sim = new DuelSim({ state: { ...a }, control: passive }, { state: { ...b }, control: passive });
+    let peak = 0;
+    while (sim.time < 20 && !sim.result) {
+      sim.advance(1 / 60, 20);
+      peak = Math.max(peak, sim.a.lockTime, sim.b.lockTime);
+    }
+    expect(peak).toBeGreaterThan(0.5); // they did lock each other for a moment
+    expect(peak).toBeLessThan(LOCK.winSeconds);
+    expect(sim.a.lockTime).toBeLessThan(1);
+  });
+
+  it('hitting the sea ends the duel as a crash and the other pilot wins', () => {
+    const a = { ...fighterAt(0, 100, 0, 0), pitch: -1 };
+    const [, b] = headOn();
+    const sim = new DuelSim({ state: a, control: passive }, { state: b, control: passive });
+    while (!sim.result) sim.advance(1 / 60, 30);
+    expect(sim.result.reason).toBe('crash');
+    expect(sim.result.winner).toBe('b');
+  });
+
+  it('records lock on / lock off events when asked', () => {
+    const a = fighterAt(0, 3000, 0, 0);
+    const sim = new DuelSim({ state: a, control: passive }, { state: ahead(a, 1200), control: passive });
+    sim.recordEvents = true;
+    sim.advance(1, 60);
+    expect(sim.events.some((e) => e.type === 'lock' && e.side === 'a' && e.on)).toBe(true);
   });
 });
 
 describe('bot', () => {
-  it('wins a guns-only duel against a scripted straight flier', () => {
+  it('wins against a scripted straight flier by holding the lock, from behind', () => {
     const [a, b] = tailChase(1500);
     const r = runDuel({ state: a, control: createBot(1) }, { state: b, control: straightFlier() }, 60);
     expect(r.winner).toBe('a');
-    expect(r.reason).toBe('kill');
-    expect(r.a.hp).toBeGreaterThan(50);
+    expect(r.reason).toBe('lock');
+    expect(r.a.lockTime).toBeGreaterThanOrEqual(LOCK.winSeconds);
     expect(r.time).toBeLessThan(40);
   });
 
@@ -78,16 +143,36 @@ describe('bot', () => {
     }
   });
 
-  it('defends: a bot on the hunted side survives much longer than a straight flier', () => {
-    const killTime = (prey: () => Controller): number => {
-      const [hunter, p] = tailChase(900);
-      const r = runDuel({ state: hunter, control: createBot(4) }, { state: p, control: prey() }, 40);
-      expect(r.reason).not.toBe('crash');
-      return r.winner === 'a' ? r.time : 40;
+  it('defends: hunting a bot takes longer than hunting a straight flier', () => {
+    const totalTime = (prey: (seed: number) => Controller): number => {
+      let total = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const [hunter, p] = tailChase(900);
+        const r = runDuel({ state: hunter, control: createBot(seed) }, { state: p, control: prey(seed) }, 40);
+        expect(r.reason).not.toBe('crash');
+        total += r.winner === 'a' ? r.time : 40;
+      }
+      return total;
     };
-    const straight = killTime(() => straightFlier());
-    const defender = killTime(() => createBot(3));
-    expect(defender).toBeGreaterThan(straight + 5);
+    expect(totalTime((seed) => createBot(seed + 20))).toBeGreaterThan(totalTime(() => straightFlier()) + 10);
+  });
+
+  it('a normal hunter builds more lock than an easy hunter against the same defending prey', () => {
+    const built = (skill: typeof SKILL_NORMAL): number => {
+      let total = 0;
+      for (let seed = 1; seed <= 8; seed++) {
+        const [hunter, prey] = tailChase(1000);
+        const sim = new DuelSim({ state: hunter, control: createBot(seed, skill) }, { state: prey, control: createBot(seed + 20, SKILL_NORMAL) });
+        let integral = 0;
+        while (!sim.result && sim.time < 25) {
+          sim.advance(1 / 30, 25);
+          integral += sim.a.lockTime / 30; // lock-seconds accumulated over time, so a faster win scores higher
+        }
+        total += integral + (sim.result?.winner === 'a' ? (25 - sim.time) * LOCK.winSeconds : 0);
+      }
+      return total;
+    };
+    expect(built(SKILL_NORMAL)).toBeGreaterThan(built(SKILL_EASY));
   });
 
   it('survives 40 seeded random starts without hitting the sea', () => {

@@ -7,10 +7,11 @@ const FEET = 3.28084;
 export interface HudView {
   stalled: boolean;
   fpmDropPx: number;
-  hpMe: number; // 0..100
-  hpFoe: number;
-  ammo: number; // seconds of gun fire left
-  pipper: { x: number; y: number; inRange: boolean } | null;
+  myLock: number; // seconds of lock I hold on the bogey
+  theirLock: number; // seconds of lock the bogey holds on me
+  iLock: boolean; // my lock is on right now
+  theyLock: boolean; // theirs is on right now
+  winSeconds: number;
   gView: GView;
 }
 
@@ -29,9 +30,8 @@ export class Hud {
   private readonly meBar = byId('hud-hp-me');
   private readonly foeBar = byId('hud-hp-foe');
   private readonly ammo = byId('hud-ammo');
-  private readonly pipper = byId('hud-pipper');
   private readonly flash = byId('hit-flash');
-  private lastHp = 100;
+  private wasLocked = false;
   reducedMotion = false;
 
   update(s: FlightState, throttle: number, bogey: { x: number; y: number; dist: number } | null, fm: HudView): void {
@@ -42,20 +42,18 @@ export class Hud {
     this.aoa.textContent = `${((s.aoa * 180) / Math.PI).toFixed(0)}°`;
     this.stall.hidden = !fm.stalled;
     this.fpm.style.transform = `translateY(${fm.fpmDropPx.toFixed(1)}px)`; // flight-path marker sits below the nose by the AoA
-    this.meBar.style.width = `${Math.max(0, fm.hpMe)}%`;
-    this.foeBar.style.width = `${Math.max(0, fm.hpFoe)}%`;
-    this.ammo.textContent = `GUN ${Math.max(0, fm.ammo).toFixed(0)}s`;
-    if (fm.pipper) {
-      this.pipper.hidden = false;
-      this.pipper.style.transform = `translate(${fm.pipper.x - 20}px, ${fm.pipper.y - 20}px)`;
-      this.pipper.classList.toggle('in-range', fm.pipper.inRange);
-    } else this.pipper.hidden = true;
-    if (fm.hpMe < this.lastHp - 0.01 && !this.reducedMotion) {
+    this.meBar.style.width = `${Math.min(100, (fm.theirLock / fm.winSeconds) * 100)}%`;
+    this.foeBar.style.width = `${Math.min(100, (fm.myLock / fm.winSeconds) * 100)}%`;
+    const left = (v: number) => `${v.toFixed(1)} / ${fm.winSeconds.toFixed(0)} s`;
+    this.ammo.className = fm.theyLock ? 'warn' : fm.iLock ? 'mine' : '';
+    this.ammo.textContent = fm.theyLock ? `WARNING: LOCKED ${left(fm.theirLock)}` : fm.iLock ? `LOCK ${left(fm.myLock)}` : 'SEARCH';
+    if (fm.theyLock && !this.wasLocked && !this.reducedMotion) {
       this.flash.classList.remove('on');
       void this.flash.offsetWidth; // restart the CSS animation
       this.flash.classList.add('on');
     }
-    this.lastHp = fm.hpMe;
+    this.wasLocked = fm.theyLock;
+    this.box.classList.toggle('locked', fm.iLock);
     this.thr.textContent = throttle > 0.95 ? 'AB' : `${Math.round(throttle * 100)}%`;
 
     if (bogey) {

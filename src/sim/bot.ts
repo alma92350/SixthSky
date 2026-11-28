@@ -1,25 +1,20 @@
 import { availableG, F47_GAME, G, type Airframe, type FlightInput, type FlightState } from '../flight/model';
 import { dot, fromAngles, len, norm, position, sub, type Vec3 } from './geom';
-import { gunSolution, leadDirection, GUN } from './guns';
-import { lockOn } from './missile';
+import { aimDirection, LOCK } from './lock';
 import { createRng } from './rng';
-import type { Context, Control, Controller } from './types';
+import type { Control, Controller } from './types';
 
 export interface BotSkill {
   think: number; // s between decisions (the bot holds its last output in between)
-  reaction: number; // s before it reacts to being attacked
-  threatRange: number; // m: attacker closer than this triggers a break
-  threatCone: number; // rad: attacker's nose within this angle of me
+  reaction: number; // s before it reacts to being locked
+  threatRange: number; // m: opponent closer than this and pointing at the bot triggers a break
+  threatCone: number; // rad: opponent's nose within this angle of the bot
   turnTime: number; // s the bot allows itself to bring the nose onto the aim point
-  aimNoise: number; // rad of wobble in its gun aim (bigger = worse shot)
-  lockHold: number; // s a lock must be held before it fires a missile
-  missileMin: number; // m
-  missileMax: number; // m
-  defends: boolean; // beams and turns against incoming missiles
+  aimNoise: number; // rad of wobble in its aim (bigger = loses the lock more often)
 }
 
-export const SKILL_NORMAL: BotSkill = { think: 1 / 30, reaction: 0.5, threatRange: 2200, threatCone: 0.4, turnTime: 0.9, aimNoise: 0.011, lockHold: 0.6, missileMin: 1500, missileMax: 6500, defends: true };
-export const SKILL_EASY: BotSkill = { think: 1 / 10, reaction: 1.4, threatRange: 1500, threatCone: 0.25, turnTime: 1.6, aimNoise: 0.045, lockHold: 1.6, missileMin: 2500, missileMax: 5000, defends: false };
+export const SKILL_NORMAL: BotSkill = { think: 1 / 30, reaction: 0.5, threatRange: 2200, threatCone: 0.4, turnTime: 0.9, aimNoise: 0.02 };
+export const SKILL_EASY: BotSkill = { think: 1 / 10, reaction: 1.4, threatRange: 1500, threatCone: 0.25, turnTime: 1.6, aimNoise: 0.1 };
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -52,24 +47,23 @@ export function steer(me: FlightState, d: Vec3, af: Airframe, turnTime: number):
 
 /**
  * A duelling bot. Same flight model, same inputs as the player; randomness only from `seed`.
- * Behaviour: lead-pursuit with a gun solution; breaks into an attacker; recovers from low altitude;
- * keeps its energy up.
+ * Behaviour: lead-pursuit to hold the opponent in its lock cone; breaks away when the opponent has it in
+ * theirs; recovers from low altitude; keeps its energy up.
  */
 export function createBot(seed: number, skill: BotSkill = SKILL_NORMAL, af: Airframe = F47_GAME): Controller {
   const rand = createRng(seed);
   // Each bot has a slightly different temperament, fixed by its seed.
   const turnTime = skill.turnTime * (0.85 + 0.3 * rand());
-  const preferredRange = 450 + rand() * 350;
+  const preferredRange = 700 + rand() * 500;
   let clock = 0;
   let nextThink = 0;
-  let held: Control = { input: { pitch: 0, roll: 0, throttle: 0.6 }, fire: false };
+  let held: Control = { input: { pitch: 0, roll: 0, throttle: 0.6 } };
   let breakUntil = -1;
   let breakDir = 1;
   let threatSince = -1;
-  let lockedFor = 0;
   let jitter = { x: 0, y: 0, z: 0 };
 
-  const decide = (me: FlightState, foe: FlightState, ctx: Context | undefined, dt: number): Control => {
+  const decide = (me: FlightState, foe: FlightState): Control => {
     const toFoe = sub(position(foe), position(me));
     const range = len(toFoe);
     const los = norm(toFoe);
@@ -82,21 +76,10 @@ export function createBot(seed: number, skill: BotSkill = SKILL_NORMAL, af: Airf
     if (me.y < needed) {
       const err = wrapPi(0 - me.roll);
       const upright = Math.abs(err) < 1.0;
-      return { input: { pitch: upright ? 1 : 0.2, roll: clamp(err * 3, -1, 1), throttle: 1 }, fire: false };
+      return { input: { pitch: upright ? 1 : 0.2, roll: clamp(err * 3, -1, 1), throttle: 1 } };
     }
 
-    // Missile defence: turn to put the missile on the beam and pull, with the throttle wide open.
-    const inc = ctx?.incoming;
-    if (skill.defends && inc && inc.tti < 7 && inc.range < 5000) {
-      const up: Vec3 = { x: 0, y: 1, z: 0 };
-      const side = norm({ x: inc.dir.y * up.z - inc.dir.z * up.y, y: inc.dir.z * up.x - inc.dir.x * up.z, z: inc.dir.x * up.y - inc.dir.y * up.x });
-      const pick = dot(side, fromAngles(me.heading, 0)) >= 0 ? 1 : -1;
-      const beam = norm({ x: side.x * pick, y: 0.12, z: side.z * pick });
-      const s = steer(me, beam, af, 0.4);
-      return { input: { pitch: s.pitch, roll: s.roll, throttle: 1 }, fire: false };
-    }
-
-    // Threat: his nose is on me, he is close, and my nose is not on him.
+    // Threat: his nose is on me (inside his lock cone, close), and my nose is not on him.
     const attackerAngle = Math.acos(clamp(dot(foeNose, norm(sub(position(me), position(foe)))), -1, 1));
     const myAngle = Math.acos(clamp(dot(myNose, los), -1, 1));
     const threatened = range < skill.threatRange && attackerAngle < skill.threatCone && myAngle > 1.1;
@@ -112,11 +95,11 @@ export function createBot(seed: number, skill: BotSkill = SKILL_NORMAL, af: Airf
     if (clock < breakUntil) {
       const bank = breakDir * 1.35;
       const err = wrapPi(bank - me.roll);
-      return { input: { pitch: Math.abs(err) < 0.5 ? 1 : 0.1, roll: clamp(err * 3, -1, 1), throttle: 1 }, fire: false };
+      return { input: { pitch: Math.abs(err) < 0.5 ? 1 : 0.1, roll: clamp(err * 3, -1, 1), throttle: 1 } };
     }
 
-    // Pursuit: aim the nose at the lead point (bullets meet him), so aim the velocity vector a little lower by the AoA.
-    const lead = leadDirection(me, foe);
+    // Pursuit: put the nose on the foe. The velocity vector sits below the nose by the AoA, so aim it a little lower.
+    const lead = aimDirection(me, foe);
     const az = Math.atan2(lead.x, -lead.z);
     const el = Math.asin(clamp(lead.y, -1, 1)) - me.aoa;
     jitter = {
@@ -124,26 +107,22 @@ export function createBot(seed: number, skill: BotSkill = SKILL_NORMAL, af: Airf
       y: jitter.y * 0.9 + (rand() - 0.5) * skill.aimNoise * 0.6,
       z: jitter.z * 0.9 + (rand() - 0.5) * skill.aimNoise * 0.6,
     };
-    let aim = norm({ x: fromAngles(az, el).x + jitter.x, y: fromAngles(az, el).y + jitter.y, z: fromAngles(az, el).z + jitter.z });
+    const base = fromAngles(az, el);
+    let aim = norm({ x: base.x + jitter.x, y: base.y + jitter.y, z: base.z + jitter.z });
     if (me.y < 900 && aim.y < 0) aim = norm({ x: aim.x, y: 0.05, z: aim.z }); // do not chase him into the sea
     const s = steer(me, aim, af, turnTime);
 
-    // Close to the preferred gun range, but never let energy fall below 80% of corner speed.
+    // Hold a range well inside lock range, but never let energy fall below 80% of corner speed.
     const chase = clamp(0.5 + (range - preferredRange) / 600, 0.25, 1);
     const energy = me.speed < af.cornerSpeed * 0.8 ? 1 : 0;
-    const closing = range < 500 && myAngle > 0.6 ? 0.4 : Math.max(chase, energy); // overshooting: ease off
-    const sol = gunSolution(me, foe);
-    const fire = sol.range < GUN.range && sol.miss < GUN.hitRadius * 1.6;
-    const lock = lockOn(me, foe);
-    lockedFor = lock.locked ? lockedFor + dt : 0;
-    const missile = lockedFor >= skill.lockHold && lock.range >= skill.missileMin && lock.range <= skill.missileMax;
-    return { input: { pitch: s.pitch, roll: s.roll, throttle: closing }, fire, missile };
+    const closing = range < LOCK.minRange * 4 && myAngle > 0.6 ? 0.4 : Math.max(chase, energy); // overshooting: ease off
+    return { input: { pitch: s.pitch, roll: s.roll, throttle: closing } };
   };
 
-  return (me, foe, dt, ctx) => {
+  return (me, foe, dt) => {
     clock += dt;
     if (clock >= nextThink) {
-      held = decide(me, foe, ctx, skill.think);
+      held = decide(me, foe);
       nextThink = clock + skill.think;
     }
     return held;
@@ -152,6 +131,6 @@ export function createBot(seed: number, skill: BotSkill = SKILL_NORMAL, af: Airf
 
 /** A target that flies straight and level; useful for tests and for a first, forgiving opponent. */
 export function straightFlier(throttle = 0.5): Controller {
-  const control: Control = { input: { pitch: 0, roll: 0, throttle }, fire: false };
+  const control: Control = { input: { pitch: 0, roll: 0, throttle } };
   return () => control;
 }

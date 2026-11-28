@@ -30,7 +30,7 @@ export function velocity(s: FlightState): Vec3 {
   return scale(fromAngles(s.heading, s.pitch), s.speed);
 }
 
-/** Where the nose (and so the gun) points: the flight path raised by the angle of attack. */
+/** Where the nose (and so the lock cone) points: the flight path raised by the angle of attack. */
 export function noseDir(s: FlightState): Vec3 {
   return fromAngles(s.heading, s.pitch + s.aoa);
 }
