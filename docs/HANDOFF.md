@@ -1,26 +1,24 @@
 # Handoff: Sixth Sky development
 
-Last updated: 2026-11-28, after the item-4 work-in-progress commit (stage 1b in progress).
+Last updated: 2026-11-28, after the design pivot to a WWI game (PRD v0.2) and the lock-rule Duel.
 Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement IDs FR-xx).
 
 ## 1. Where the project stands
 
-- **Stage 1a (Foundations) is done.** Build, tests, deploy, auto-update, offline/install, versioned saves with export/import, and a first flyable cockpit scene all work.
-- **Stage 1b has started:** padlock view (FR-02) and head/airframe separation are done (hold V / Space / LOCK button; drag the view to free-look).
-- **Flight model v2 is done** (FR-13): angle of attack, stall, three assist levels (menu selector, saved in `settings.assist`, default Assisted), departure in manual, thrust vectoring (`J50_GAME`). Nose attitude = flight path + AoA; the HUD flight-path marker drops below centre by the AoA; STALL warning.
-- **AI opponent is done** (`src/sim/`): a seeded, deterministic bot flies the same flight model and inputs as the player. In the game the bogey is now this bot (no weapons yet, so it cannot hurt you).
-- **Next is stage 1b (Flight prototype), Mar–Jun 2027 in the PRD.** Its gate: a Duel against one AI jet runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android, and a touch-control playtest scores 4 of 5.
+- **Stage 1a (Foundations) is done:** build, tests, deploy, auto-update, offline/install, versioned saves with export/import.
+- **Built on top of it so far:** padlock view and head/airframe separation (FR-02), angle-of-attack flight model with stall and three assist levels (FR-13), a seeded AI bot, the **lock-and-hold Duel** (hold the other aircraft in your cone for 6 cumulative seconds to win; now the Camera-gun practice mode), G effects with breathing audio, a settings screen and graphics tiers.
+- **Next is stage 1b of the new plan: the period (1917) flight model**, cockpit instruments instead of a HUD, and the first aircraft archetype. See "Design pivot" below and `docs/PRD.md` v0.2. Its gate: a new player can take off, turn, stall, recover and land on a phone with Learner assist.
 - The game is **browser-only with no backend**, deployed from this repo to GitHub Pages: https://alma92350.github.io/SixthSky/
 - GitHub Pages is enabled (`gh-pages`, `/ (root)`) and the site is deployed from `main`.
 - Reference projects by the same owner, whose patterns this repo copies: [DataCenterMania](https://github.com/alma92350/DataCenterMania) (build, tests, deploy, `version.json` updates, save migrations, playtest scripts) and [IronVanguard](https://github.com/alma92350/IronVanguard) (first-person three.js game with WebXR on Quest 2, touch and PC controls). Look there before inventing a new pattern.
-- The PRD's living version (editable doc) is linked at the top of `docs/PRD.md`. The repo copy is a snapshot; if the owner changes the design, ask for a fresh export.
+- `docs/PRD.md` (v0.2) is the source of truth. The "living version" link from v0.1 is obsolete.
 
 ## 2. Run it
 
 ```bash
 npm install
 npm run dev          # http://localhost:5173
-npm test             # Vitest, 39 tests
+npm test             # Vitest, 51 tests
 npm run build        # tsc --noEmit + vite build → dist/ (includes version.json)
 npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.mjs
                      # desktop + phone smoke test against `vite preview`; screenshots in e2e/screenshots/
@@ -58,29 +56,28 @@ npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.
 - Real designations (F-47, J-36, J-50) are allowed pending legal review; the Russian jet is "Su-X". Shapes stay generic, numbers are gameplay values.
 - Phones are first-class: test touch at every step, and keep performance in mind (target 60 fps on an iPhone 13).
 
-## WIP: item 4 (guns and short-range missile) is half done
+## Design pivot (2026-11-28): read this before anything else
 
-State of the branch, honestly:
+The owner dropped the modern sixth-generation-jet concept. **Sixth Sky is now a first-person WWI-style dogfight game** where weapons are unreliable and the pilot's skill and the aircraft's imperfections are the point. `docs/PRD.md` (v0.2) is rewritten for it. The title is still "Sixth Sky" until the owner picks a new one (open question in the PRD).
 
-- `src/sim/duel.ts` now has hit points, gun ammo, missile rounds, cooldowns, lock, `missiles[]`, `events` (when `recordEvents`) and per-pilot threat info (`Context.incoming`). `src/sim/bot.ts` has missile use, missile defence and seeded aim noise (`aimNoise`, `lockHold`, `missileMin/Max`, `defends` in `BotSkill`). `src/sim/types.ts` has `Control.missile`, `Threat`, `Context`.
-- `src/sim/missile.ts` is a **rewrite**. Commit `371cee6` (titled as a docs change) accidentally also contained an earlier, different missile module (`IR_MISSILE`, proportional navigation); it is recoverable with `git show 371cee6:src/sim/missile.ts`. Pick one implementation and delete the other.
-- `tests/missile.test.ts` has **5 `it.skip` cases that fail and are not diagnosed to the end**: missile intercept from behind (the missile slows to about 370 m/s and is still ~600 m behind a 250 m/s target after 12 s, so tune boost/drag/life), the gun-burst test (test bug: a passive shooter's nose is above its flight path by the AoA, so place the target on the nose with the `ahead()` helper), the missile-kill test (depends on the intercept fix), and the two bot comparison tests (depend on tuning).
-- **Guns-only Duel loop is wired into the game**: `src/main.ts` runs a `DuelSim`; F / FIRE button / gamepad A fires the guns; HUD has health bars, gun ammo and a lead pipper; `src/render/effects.ts` draws tracers, sparks, smoke and explosions; a result screen offers Rematch or Menu; an Opponent selector (Easy / Normal) sets the bot skill; a win gives +40 XP. Missiles are not wired (the bot is created with `missileMin: Infinity`, the player has no missile control).
-- The e2e smoke test now also checks that the trigger spends ammo and the health bars draw.
-- Tests pass only because those 5 are skipped. Re-enable them as the work lands.
+What exists and what happens to it:
 
-## 5. Next tasks: stage 1b backlog (in suggested order)
+| Code | Verdict |
+|---|---|
+| `src/flight/head.ts`, padlock, free-look, `Controls`, `Hud` shell | Keep: padlock and head model are central to the new design. The HUD must become diegetic instruments (FR-03) in stage 1b |
+| `src/flight/model.ts` (point-mass, AoA, stall, assist levels) | Keep as the base, then replace the jet airframe (`F47_GAME`, `J50_GAME`, 9 G, 650 m/s, afterburner) with a 1917 model: torque, rudder and yaw, spin, structural limit, seeded quirks |
+| `src/flight/gtol.ts`, `src/ui/audio.ts` (G effects, breathing) | Keep, retune: period aircraft pull far less G |
+| `src/sim/` (seeded RNG, bot, `DuelSim`, `lock.ts`) | Keep. The lock rule (hold the other in your cone for 6 cumulative seconds) is now the **Camera-gun practice** mode. The bot gets period behaviour, and later jams and failures |
+| Missile and gun code | Removed in this session (the half-done missile module and the instant-hit gun model are gone). The new machine gun with heat, ammo and seeded jams is stage 1c |
+| Settings screen, quality tiers, save, deploy, updater, install | Keep unchanged |
 
-Each item lists its PRD requirement and a done-when check.
+## 5. Next tasks: stage plan from the PRD
 
-1. ~~Padlock view (FR-02)~~ and ~~separate head from airframe~~: done. Still to do: verify on real phones, tune neck limits and smoothing (`NECK`, `rate` in `head.ts`), and add a Playwright check for padlock.
-2. ~~Flight model v2~~: done. Still to do: playtest the three assist levels by feel (constants `aoaMax`, `aoaRate`, `stallDrag`, `departure` in `model.ts`), hook J50/Su-X airframes into aircraft selection, add a recovery hint in manual.
-3. ~~AI opponent for the Duel~~: done. Still to do: difficulty tiers beyond `SKILL_NORMAL` / `SKILL_EASY`, offensive/defensive vertical moves (high yo-yo, scissors), a bot that uses missiles once item 4 lands, bot-vs-bot balance runs for the J-50.
-4. **Guns and a short-range missile (FR-08, minimal).** Gun with lead-computing pipper, one IR missile with a simple seeker and envelope; hits and kills; Duel mode loop (fight → result → menu). Done when: a Duel can be won or lost on phone and desktop.
-5. **G effects v2 (FR-04).** Grey-out → tunnel → blackout driven by sustained G with recovery time, breathing audio (Web Audio), reduced-motion setting already in the save.
-6. **Touch polish.** Gyro aiming option (DeviceOrientation; iOS needs a permission tap), larger hit areas, one-handed layout. Then run the touch playtest for the gate.
-7. **Performance pass.** Measure on real phones; add graphics tiers (`settings.quality` already exists in the save); port `e2e/perf-probe.mjs` from DataCenterMania.
-8. **Settings screen.** Invert pitch, sensitivity, assist level, quality, reduced motion: the fields already exist in `SaveData.settings` but there is no UI yet.
+1. **Stage 1b, period flight model.** Rotary-scout airframe; torque, rudder and yaw, spin and recovery, structural overspeed, wind; Learner / Pilot / Veteran assists (rename the current assisted / standard / manual levels in the save with a migration and a test, or map them without a shape change); diegetic instruments and cockpit replace the HUD; generic period aircraft models. Keep it pure and extend `tests/flight.test.ts`.
+2. **Stage 1c, guns and jams.** Machine gun: ammo, heat, seeded jam causes, hand-clearing action, hit and damage model; Duel mode against a period bot. Seeded failures (FR-23) so replays and bot-vs-bot runs reproduce.
+3. **Stage 1d, failures and archetypes.** Engine and fuel chores, component damage with handling effects, the other four archetypes, Flying school.
+4. **Stage 1e, sorties and campaign.** Patrol sortie, campaign, ranks and unlocks, localization, public beta.
+5. Cross-cutting: iOS PNG icons, performance pass on real phones, touch polish and gyro, Playwright check for padlock.
 
 ## 6. Known issues and gaps
 
