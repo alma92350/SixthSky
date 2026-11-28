@@ -67,7 +67,25 @@ body.in-flight #pause { display: block; }
 #padlock { position: fixed; right: 90px; bottom: 40px; display: none; width: 72px; height: 72px; border-radius: 50%; touch-action: none; user-select: none; }
 body.in-flight #padlock { display: block; }
 @media (pointer: fine) { #padlock { right: 18px; bottom: 18px; width: auto; height: auto; border-radius: 10px; } }
-#crashed { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); background: var(--panel); font-size: 1.1rem; padding: 16px 24px; }
+#fire { position: fixed; right: 90px; bottom: 126px; display: none; width: 72px; height: 72px; border-radius: 50%; touch-action: none; user-select: none; }
+body.in-flight #fire { display: block; }
+#fire.ghost { border-color: rgba(255, 120, 90, 0.7); background: rgba(255, 90, 60, 0.18); color: #ff9a85; }
+@media (pointer: fine) { #fire { right: 90px; bottom: 18px; width: auto; height: auto; border-radius: 10px; } }
+.hud-bars { position: absolute; left: 14px; top: max(10px, env(safe-area-inset-top)); display: grid; gap: 6px; font-size: 11px; width: 170px; }
+.bar { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 6px; }
+.bar span { height: 8px; background: rgba(255, 255, 255, 0.15); border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 100%; background: #4ade80; transition: width 0.15s; }
+.bar.foe i { background: #f87171; }
+#hud-ammo { font-size: 11px; opacity: 0.85; }
+#hud-pipper { position: absolute; left: 0; top: 0; width: 40px; height: 40px; border: 2px solid rgba(255, 255, 255, 0.45); border-radius: 50%; }
+#hud-pipper::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: currentColor; border-radius: 50%; }
+#hud-pipper.in-range { border-color: #ff5a4a; color: #ff5a4a; }
+#hit-flash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 40%, rgba(200, 0, 0, 0.5) 100%); opacity: 0; }
+#hit-flash.on { animation: hitflash 0.35s ease-out; }
+@keyframes hitflash { from { opacity: 1; } to { opacity: 0; } }
+#result { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); background: var(--panel); padding: 20px 28px; border-radius: 14px; text-align: center; border: 1px solid #2f4357; z-index: 5; }
+#result h2 { margin: 0 0 6px; letter-spacing: 0.15em; }
+#result p { margin: 0 0 14px; opacity: 0.8; }
 
 /* Update banner */
 #update { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 8px 10px 8px 16px; background: var(--panel); border: 1px solid #2f4357; border-radius: 12px; z-index: 10; }

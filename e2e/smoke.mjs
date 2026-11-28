@@ -46,6 +46,14 @@ for (const [name, ctxOpts] of [
   } else await page.waitForTimeout(1500);
   await page.screenshot({ path: `${outDir}/${name}-flight.png` });
   check(await page.locator('#hud').isVisible(), `${name}: HUD visible in flight`);
+  // Pull the trigger: the gun ammo readout must drop below a full magazine.
+  if (name === 'desktop') await page.keyboard.down('KeyF');
+  else await page.locator('#fire').dispatchEvent('pointerdown', { pointerId: 1 });
+  await page.waitForTimeout(1500);
+  const ammoText = await page.locator('#hud-ammo').textContent();
+  check(Number(/\d+/.exec(ammoText ?? '')?.[0]) < 14, `${name}: trigger spends ammo (${ammoText})`);
+  if (name === 'desktop') await page.keyboard.up('KeyF');
+  check(await page.locator('#hud-hp-me').isVisible(), `${name}: health bars drawn`);
   await page.click('#pause');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
   check(saved?.stats?.flights === 1, `${name}: flight banked into the save`);

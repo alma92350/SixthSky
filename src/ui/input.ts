@@ -11,6 +11,8 @@ export class Controls {
   private stick = { active: false, id: -1, x0: 0, y0: 0, dx: 0, dy: 0 };
   /** Free-look offset set by dragging the view; springs back to centre on release. */
   readonly look: Head = { yaw: 0, pitch: 0 };
+  /** True while F / the FIRE button / gamepad A is held. */
+  fire = false;
   /** True while V / Space / the padlock button is held. */
   padlock = false;
   private lookDrag = { active: false, id: -1, x: 0, y: 0 };
@@ -23,6 +25,7 @@ export class Controls {
     private readonly throttleEl: HTMLInputElement,
     lookEl: HTMLElement,
     padlockEl: HTMLElement,
+    fireEl: HTMLElement,
   ) {
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
@@ -78,10 +81,22 @@ export class Controls {
     padlockEl.addEventListener('pointercancel', padEnd);
     this.padlockPointer = () => padPointer;
 
+    let firePointer = false;
+    fireEl.addEventListener('pointerdown', (e) => {
+      firePointer = true;
+      fireEl.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    const fireEnd = () => (firePointer = false);
+    fireEl.addEventListener('pointerup', fireEnd);
+    fireEl.addEventListener('pointercancel', fireEnd);
+    this.firePointer = () => firePointer;
+
     throttleEl.addEventListener('input', () => (this.state.throttle = Number(throttleEl.value) / 100));
   }
 
   private padlockPointer: () => boolean = () => false;
+  private firePointer: () => boolean = () => false;
 
   /** Call once per frame. */
   update(dt: number): FlightInput {
@@ -110,6 +125,7 @@ export class Controls {
     }
 
     this.padlock = k.has('KeyV') || k.has('Space') || this.padlockPointer() || !!pad?.buttons[5]?.pressed;
+    this.fire = k.has('KeyF') || this.firePointer() || !!pad?.buttons[0]?.pressed;
     if (!this.lookDrag.active) {
       const back = Math.exp(-6 * dt); // free-look springs back when released
       this.look.yaw *= back;

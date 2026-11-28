@@ -80,6 +80,13 @@ export class World {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Screen position (pixels) of any world point, or null when it is behind the camera. */
+  project(x: number, y: number, z: number, w: number, h: number): { x: number; y: number } | null {
+    const p = new THREE.Vector3(x, y, z).project(this.camera);
+    if (p.z > 1) return null;
+    return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h };
+  }
+
   /** Screen position (pixels) of the bogey, or null when behind the camera. */
   bogeyOnScreen(w: number, h: number): { x: number; y: number; dist: number } | null {
     const p = this.bogeyPos.clone().project(this.camera);
