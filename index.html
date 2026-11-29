@@ -63,6 +63,35 @@
       </div>
     </section>
 
+    <section id="p2p" class="panel" hidden aria-label="Duel a friend">
+      <h2>DUEL A FRIEND</h2>
+      <p class="hint">No server and no account: you swap two codes, by copy-paste or QR. The host flies the Warden, the friend the Ronin. Same Wi-Fi works best.</p>
+      <div class="row" id="p2p-choose"><button id="p2p-host" class="primary">Host</button><button id="p2p-join">Join</button></div>
+      <div id="p2p-host-box" hidden>
+        <p class="step">1. Send this invite to your friend (copy it, or let them scan the QR code):</p>
+        <img id="p2p-host-qr" class="qr" alt="Invite QR code" />
+        <textarea id="p2p-host-code" readonly rows="3"></textarea>
+        <div class="row"><button id="p2p-copy-host">Copy invite</button></div>
+        <p class="step">2. Paste the reply code your friend sends back:</p>
+        <textarea id="p2p-host-reply" rows="3" placeholder="Reply code (starts with S6)"></textarea>
+        <div class="row"><button id="p2p-connect" class="primary">Connect</button></div>
+      </div>
+      <div id="p2p-join-box" hidden>
+        <p class="step">1. Paste (or scan) your friend's invite code:</p>
+        <textarea id="p2p-join-code" rows="3" placeholder="Invite code (starts with S6)"></textarea>
+        <video id="p2p-video" hidden playsinline muted></video>
+        <div class="row"><button id="p2p-scan" hidden>Scan QR code</button><button id="p2p-make-reply" class="primary">Make my reply</button></div>
+        <div id="p2p-reply-box" hidden>
+          <p class="step">2. Send this reply back to the host:</p>
+          <img id="p2p-join-qr" class="qr" alt="Reply QR code" />
+          <textarea id="p2p-join-reply" readonly rows="3"></textarea>
+          <div class="row"><button id="p2p-copy-join">Copy reply</button></div>
+        </div>
+      </div>
+      <p id="p2p-status" class="hint" role="status"></p>
+      <div class="row"><button id="p2p-close">Close</button></div>
+    </section>
+
     <section id="settings" class="panel" hidden aria-label="Settings">
       <h2>SETTINGS</h2>
       <form id="settings-form">
@@ -130,6 +159,7 @@
       <p id="pilot"></p>
       <button id="fly" class="primary">Duel</button>
       <div class="row">
+        <button id="open-p2p">Duel a friend</button>
         <button id="open-settings">Settings</button>
         <button id="install" hidden>Install app</button>
         <button id="export">Export progress</button>

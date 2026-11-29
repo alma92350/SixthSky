@@ -3,6 +3,15 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.5.0 — 2026-11-29
+
+Stage 1c, part 3: duel a friend, peer to peer (FR-14).
+
+- **Duel a friend** (menu): no server and no account. The host taps **Host** and sends the invite code (copy-paste, or the QR code); the friend taps **Join**, pastes or scans it, and sends back a reply code; the host pastes that and taps **Connect**. The host flies the Warden, the friend the Ronin.
+- The two browsers talk directly (WebRTC). The host runs the fight; the friend's controls travel to the host and the fight comes back about 30 times a second. Both must run the same version (the game checks and asks you to reload if not).
+- Scanning a QR code works where the browser can read them (for example Chrome on Android); elsewhere, paste the code.
+- Leaving (pause → Leave the fight) ends the fight for both.
+
 ## 0.4.0 — 2026-11-29
 
 Stage 1c, part 2: drone wingmen (FR-07).
