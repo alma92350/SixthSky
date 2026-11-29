@@ -32,6 +32,10 @@ export interface XrHudInfo {
   mrmInRange: boolean;
   alert: string | null;
   hit: boolean;
+  /** Drone wingmen line ("2 WISP ATTACK FREE"), null without drones. */
+  wingmen: string | null;
+  /** True while the right hand grabs the stick. */
+  grabbing: boolean;
   /** Shown big after a fight, with what the buttons do. */
   result: { title: string; win: boolean; hint: string } | null;
   /** Direction (world axes, unit) to the enemy track estimate, with how good the track is. */
@@ -140,10 +144,15 @@ export class XrView {
   pads(): { left: PadSnapshot | null; right: PadSnapshot | null } {
     let left: PadSnapshot | null = null;
     let right: PadSnapshot | null = null;
+    const frame = this.world.renderer.xr.getFrame() as XRFrame | null;
+    const space = this.world.renderer.xr.getReferenceSpace();
     for (const src of this.session?.inputSources ?? []) {
       if (!src.gamepad) continue;
-      if (src.handedness === 'left') left = src.gamepad;
-      else if (src.handedness === 'right') right = src.gamepad;
+      // Orientation in the cockpit (the reference space rides with the jet), for grabbing the stick.
+      const pose = frame && space && src.gripSpace ? frame.getPose(src.gripSpace, space) : null;
+      const snap: PadSnapshot = { axes: src.gamepad.axes, buttons: src.gamepad.buttons, orientation: pose ? pose.transform.orientation : null };
+      if (src.handedness === 'left') left = snap;
+      else if (src.handedness === 'right') right = snap;
     }
     return { left, right };
   }
@@ -238,6 +247,8 @@ export class XrView {
     if (i.alert) text(i.alert, HUD_W / 2, 60, 46, i.alert === 'SPIKE' ? '#ffd166' : RED, 'center');
     if (i.seeker !== 'none') text(i.seeker === 'locked' ? 'LOCK' : 'SEEK', HUD_W / 2, 120, 34, i.seeker === 'locked' ? RED : GREEN, 'center');
     if (this.hitFlash > 0) text('HIT', HUD_W / 2, 180, 40, '#ffd166', 'center');
+    if (i.grabbing) text('STICK', 40, 290, 26);
+    if (i.wingmen) text(i.wingmen, HUD_W / 2, HUD_H - 82, 28, '#9fd8ff', 'center');
     // Bottom: stores.
     text(`GUN ${i.gun}   MSL ${i.msl}   MRM ${i.mrm}   CM ${i.cm}`, HUD_W / 2, HUD_H - 40, 30, GREEN, 'center');
   }

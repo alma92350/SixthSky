@@ -20,7 +20,7 @@ import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './s
 import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
 import { XrView, type XrHudInfo } from './render/xr';
-import { nextDroneOrder, XrPadReader, type XrControls } from './ui/xrpad';
+import { nextDroneOrder, prevDroneOrder, XrPadReader, type XrControls } from './ui/xrpad';
 import { Hud, type PadlockStatus } from './ui/hud';
 import { Controls } from './ui/input';
 import { CockpitAudio } from './ui/audio';
@@ -299,7 +299,7 @@ function frame(now: number): void {
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     // In VR the seeker follows where the player's own head points.
     const cue = xr.presenting ? world.viewDirection() : Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel[my].state, head) : undefined;
-    const order = controls.takeDroneOrder() ?? (xrNow?.nextOrder ? nextDroneOrder(duel.orders[my].order) : null);
+    const order = controls.takeDroneOrder() ?? (xrNow?.nextOrder ? nextDroneOrder(duel.orders[my].order) : xrNow?.prevOrder ? prevDroneOrder(duel.orders[my].order) : null);
     const toggle = controls.takeWeaponsToggle();
     const player: Command = {
       input,
@@ -519,6 +519,8 @@ function updateXrHud(flight: FlightState, level: ReturnType<typeof trackLevel>, 
       mrmInRange: alive && me.radarOn && level === 'weapons' && me.radarMissiles > 0 && range <= MRM.maxRange,
       alert: !flying ? null : ctx.incoming.length > 0 ? 'MISSILE' : flight.stalled ? 'STALL' : vis.warning ? 'G-LOC RISK' : ctx.spiked ? 'SPIKE' : null,
       hit: scoredHit,
+      wingmen: duel.drones.some((dr) => dr.side === my) ? `${duel.drones.filter((dr) => dr.side === my && entity(duel, dr.id)).length} WISP ${duel.orders[my].order.toUpperCase()} ${duel.orders[my].weaponsFree ? 'FREE' : 'HOLD'}` : null,
+      grabbing: !!xrNow?.grabbing,
       result: flying ? null : xrResult ?? { title: 'SIXTH SKY', win: true, hint: 'A: DUEL    B: LEAVE VR' },
       marker: shown ? { dir: world.directionTo(me.track.pos), level, spreadRad: trackErrorRadius(me.track, range) / Math.max(range, 1) } : null,
       pipper: inGunRange && flying ? pipperDirection(flight, duel[op].state) : null,
@@ -824,7 +826,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 // Read-only numbers for e2e/perf-probe.mjs (no network, nothing leaves the device).
-(window as unknown as { __sixthskyStats?: () => unknown }).__sixthskyStats = () => ({ ...world.stats(), frameMs: lastFrameMs, vr: xr.presenting, flying, ammo: duel[my].ammo, throttle: controls.state.throttle, roll: controls.state.roll, radarOn: duel[my].radarOn });
+(window as unknown as { __sixthskyStats?: () => unknown }).__sixthskyStats = () => ({ ...world.stats(), frameMs: lastFrameMs, vr: xr.presenting, flying, ammo: duel[my].ammo, throttle: controls.state.throttle, roll: controls.state.roll, pitch: controls.state.pitch, radarOn: duel[my].radarOn });
 
 applySettings();
 resize();
