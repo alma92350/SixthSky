@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0d1620" />
+    <meta name="description" content="Sixth Sky: first-person sixth-generation fighter dogfights in your browser. Free, installable, works offline." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Sixth Sky" />
+    <title>Sixth Sky</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <script type="module" crossorigin src="./assets/index-Bj5MZ91T.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CWs9y0tu.css">
+  </head>
+  <body>
+    <canvas id="view" aria-label="Cockpit view"></canvas>
+
+    <div id="hud" aria-hidden="true">
+      <div id="hud-fpm" class="fpm"></div>
+      <div class="hud-tl"><span id="hud-assist">ASSIST</span><span id="hud-aoa">α 0°</span><span id="hud-hp">HP 100</span><span id="hud-weapons">GUN 500 · MSL 2 · MRM 2 · FLR 24 · CHF 24</span><span id="hud-sensors">RDR ON · NO CONTACT</span><span id="hud-wingmen" hidden>WISP ×2 · SCREEN · WPN FREE</span></div>
+      <div id="hud-drone1" class="drone-mark" hidden>1</div>
+      <div id="hud-drone2" class="drone-mark" hidden>2</div>
+      <div id="hud-drone3" class="drone-mark" hidden>3</div>
+      <div id="hud-pipper" class="pipper" hidden></div>
+      <div id="hud-aim" hidden></div>
+      <div id="hud-contact" hidden></div>
+      <div id="hud-spike" hidden>SPIKE</div>
+      <div id="hud-arrow" hidden></div>
+      <div id="hud-mwarn" hidden>MISSILE</div>
+      <div id="hud-warn" hidden>STALL</div>
+      <div id="hud-padlock" hidden>PADLOCK</div>
+      <div class="hud-left"><span id="hud-speed">0</span><small>KTS</small></div>
+      <div class="hud-right"><span id="hud-alt">0</span><small>FT</small></div>
+      <div id="hud-zone" hidden><div class="zone-rmax"></div><div class="zone-nez"></div><div class="zone-caret"></div><small class="zone-label">MRM</small></div>
+      <div class="hud-top"><span id="hud-hdg">000</span></div>
+      <div class="hud-bottom"><span id="hud-g">1.0 G</span> · <span id="hud-thr">60%</span></div>
+      <div id="hud-box" hidden></div>
+      <div id="lesson" hidden><div id="lesson-step"></div><div id="lesson-how"></div><div id="radio" hidden></div></div>
+    </div>
+    <div id="vignette"></div>
+    <div id="blackout" aria-hidden="true"><span id="gloc-label" hidden>G-LOC</span></div>
+
+    <div id="look" aria-hidden="true"></div>
+
+    <div id="touch" aria-hidden="true">
+      <div id="stick"><div id="stick-knob"></div></div>
+      <button id="padlock" class="pad-btn" aria-label="Padlock: look at the threat">LOCK</button>
+      <button id="missile" class="pad-btn msl-btn" aria-label="Launch missile">MSL</button>
+      <button id="flare" class="pad-btn flr-btn" aria-label="Flares: hold to release">FLR</button>
+      <button id="radar" class="pad-btn rdr-btn" aria-label="Radar on or off">RDR</button>
+      <button id="mrm" class="pad-btn mrm-btn" aria-label="Launch radar missile">MRM</button>
+      <button id="orders" class="pad-btn ord-btn" aria-label="Drone orders">ORD</button>
+      <div id="order-bar" hidden>
+        <button data-order="attack">ATTACK</button><button data-order="screen">SCREEN</button><button data-order="scout">SCOUT</button><button data-order="decoy">DECOY</button><button data-order="rejoin">REJOIN</button><button data-order="weapons">WPN</button>
+      </div>
+      <button id="fire" class="pad-btn fire-btn" aria-label="Gun: hold to fire">FIRE</button>
+      <label class="throttle-wrap">THR<input id="throttle" type="range" min="0" max="100" value="60" orient="vertical" /></label>
+    </div>
+    <button id="pause" class="ghost" aria-label="Pause">⏸</button>
+    <button id="vr" class="ghost" aria-label="Fly this fight in the VR headset">VR</button>
+    <section id="paused" class="panel" hidden>
+      <h2>PAUSED</h2>
+      <div class="row">
+        <button id="resume" class="primary">Resume</button>
+        <button id="pause-settings">Settings</button>
+        <button id="quit">Leave the fight</button>
+      </div>
+    </section>
+
+    <section id="transfer" class="panel" hidden aria-label="Move to another device">
+      <h2>MOVE TO ANOTHER DEVICE</h2>
+      <p class="hint">On the other device, scan this with the camera: it opens the game and offers to load this progress. Nothing goes through a server.</p>
+      <img id="transfer-qr" class="qr" alt="QR code of your progress" />
+      <textarea id="transfer-code" readonly rows="3"></textarea>
+      <div class="row"><button id="transfer-copy">Copy link</button></div>
+      <p class="hint">Or paste a link or code from another device here:</p>
+      <textarea id="transfer-input" rows="3" placeholder="Link or code (contains #save=SX…)"></textarea>
+      <div class="row"><button id="transfer-load" class="primary">Load this progress</button><button id="transfer-close">Close</button></div>
+      <p id="transfer-status" class="hint" role="status"></p>
+    </section>
+    <section id="campaign" class="panel" hidden aria-label="Campaign">
+      <h2>CAMPAIGN · LANTERN</h2>
+      <p class="hint">2038, the Veil Islands. You fly the Warden as Lantern 1. Missions open one after another.</p>
+      <div id="campaign-list"></div>
+      <div id="campaign-brief" hidden>
+        <h3 id="campaign-brief-title"></h3>
+        <p id="campaign-brief-text"></p>
+        <div class="row"><button id="campaign-fly" class="primary">Fly this mission</button></div>
+      </div>
+      <div class="row"><button id="campaign-close">Close</button></div>
+    </section>
+    <section id="academy" class="panel" hidden aria-label="Academy">
+      <h2>ACADEMY</h2>
+      <p class="hint">Short guided lessons. The steps show at the top of the screen; each one is checked as you fly.</p>
+      <div id="academy-list"></div>
+      <div class="row"><button id="academy-close">Close</button></div>
+    </section>
+    <section id="p2p" class="panel" hidden aria-label="Duel a friend">
+      <h2>DUEL A FRIEND</h2>
+      <p class="hint">No server and no account: you swap two codes, by copy-paste or QR. The host flies the Warden, the friend the Ronin. Same Wi-Fi works best.</p>
+      <div class="row" id="p2p-choose"><button id="p2p-host" class="primary">Host</button><button id="p2p-join">Join</button></div>
+      <div id="p2p-host-box" hidden>
+        <p class="step">1. Send this invite to your friend (copy it, or let them scan the QR code):</p>
+        <img id="p2p-host-qr" class="qr" alt="Invite QR code" />
+        <textarea id="p2p-host-code" readonly rows="3"></textarea>
+        <div class="row"><button id="p2p-copy-host">Copy invite</button></div>
+        <p class="step">2. Paste the reply code your friend sends back:</p>
+        <textarea id="p2p-host-reply" rows="3" placeholder="Reply code (starts with S6)"></textarea>
+        <div class="row"><button id="p2p-connect" class="primary">Connect</button></div>
+      </div>
+      <div id="p2p-join-box" hidden>
+        <p class="step">1. Paste (or scan) your friend's invite code:</p>
+        <textarea id="p2p-join-code" rows="3" placeholder="Invite code (starts with S6)"></textarea>
+        <video id="p2p-video" hidden playsinline muted></video>
+        <div class="row"><button id="p2p-scan" hidden>Scan QR code</button><button id="p2p-make-reply" class="primary">Make my reply</button></div>
+        <div id="p2p-reply-box" hidden>
+          <p class="step">2. Send this reply back to the host:</p>
+          <img id="p2p-join-qr" class="qr" alt="Reply QR code" />
+          <textarea id="p2p-join-reply" readonly rows="3"></textarea>
+          <div class="row"><button id="p2p-copy-join">Copy reply</button></div>
+        </div>
+      </div>
+      <p id="p2p-status" class="hint" role="status"></p>
+      <div class="row"><button id="p2p-close">Close</button></div>
+    </section>
+
+    <section id="settings" class="panel" hidden aria-label="Settings">
+      <h2>SETTINGS</h2>
+      <form id="settings-form">
+        <label>Duel difficulty (how well the AI Ronin flies and shoots)
+          <select name="difficulty">
+            <option value="trainee">Trainee: gun only, gentle turns, slow to react (for learning)</option>
+            <option value="rookie">Rookie</option>
+            <option value="veteran">Veteran</option>
+            <option value="ace">Ace</option>
+          </select>
+        </label>
+        <label>Your jet (Duel and Skirmish)
+          <select name="jet" id="jet-select"></select>
+        </label>
+        <p class="hint">Warden: sees first, two Wisps. Monolith: longest radar, four radar missiles, three Wisps, a poor turner. Harrow: agile, four IR missiles, more countermeasures, jams enemy radar while its own radar is on, but easy to see.</p>
+        <label>Flight assist
+          <select name="assist">
+            <option value="assisted">Assisted: auto-trim, cannot stall</option>
+            <option value="standard">Standard: angle-of-attack limiter</option>
+            <option value="manual">Full manual: can stall</option>
+          </select>
+        </label>
+        <label>Stick sensitivity <input name="sensitivity" type="range" min="0.5" max="2" step="0.1" /></label>
+        <label class="check"><input name="invertPitch" type="checkbox" /> Invert pitch</label>
+        <label>Graphics
+          <select name="quality">
+            <option value="low">Low (saves battery; no antialiasing after a restart)</option>
+            <option value="medium">Medium</option>
+            <option value="high">High (sharpest)</option>
+          </select>
+        </label>
+        <label class="check"><input name="reducedMotion" type="checkbox" /> Reduced motion (no head shake, softer vision effects)</label>
+        <label class="check"><input name="sound" type="checkbox" /> Sound</label>
+        <label>Helmet display
+          <select name="hudMode">
+            <option value="full">Full</option>
+            <option value="combat">Combat (no heading, angle of attack or mode)</option>
+            <option value="minimal">Minimal (speed, altitude, G, target, warnings)</option>
+          </select>
+        </label>
+        <label class="check mouse-only"><input name="mouseAim" type="checkbox" /> Mouse aim: the jet follows the mouse (left click gun, right click missile, hold Alt to look around)</label>
+        <fieldset class="touch-only">
+          <legend>Touch</legend>
+          <label class="check"><input name="gyro" type="checkbox" /> Tilt the phone to fly (gyro)</label>
+          <p id="gyro-note" class="hint" hidden>Motion sensors are not available or permission was refused.</p>
+          <label>Layout
+            <select name="touchLayout">
+              <option value="standard">Stick left, buttons right</option>
+              <option value="mirrored">Left-handed: stick right, buttons left</option>
+            </select>
+          </label>
+        </fieldset>
+      </form>
+      <div class="row"><button id="close-settings" class="primary">Done</button></div>
+    </section>
+
+    <section id="result" hidden aria-live="polite">
+      <h2 id="result-title">Victory</h2>
+      <p id="result-detail"></p>
+      <div class="row">
+        <button id="again" class="primary">Fight again</button>
+        <button id="to-menu">Menu</button>
+      </div>
+    </section>
+
+    <main id="menu">
+      <h1>SIXTH SKY</h1>
+      <p class="tag">First-person sixth-generation dogfights. Early build. Duel: you and two Wisp drones against an AI Ronin and, from Rookie up, its Shrike drones (it starts 20 km away; you have to detect it first). Skirmish: against a whole squadron, the Ronin leader with wingman jets and Shrikes; down every enemy jet to win (size follows the difficulty).</p>
+      <p id="pilot"></p>
+      <button id="fly" class="primary">Duel</button>
+      <button id="skirmish">Skirmish</button>
+      <button id="fly-vr" class="primary" hidden>Duel in VR</button>
+      <div class="row">
+        <button id="open-campaign">Campaign</button>
+        <button id="open-academy">Academy</button>
+        <button id="open-p2p">Duel a friend</button>
+        <button id="open-settings">Settings</button>
+        <button id="install" hidden>Install app</button>
+        <button id="open-transfer">Move to another device</button>
+        <button id="export">Export progress</button>
+        <button id="import">Import progress</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden />
+      </div>
+      <p id="install-ios" class="hint" hidden>To install on iPhone or iPad: tap Share, then "Add to Home Screen".</p>
+      <p id="save-warning" class="hint" hidden>The saved progress in this browser comes from a newer version of the game, so it is protected and new progress is not saved. Update the game, or import a save to replace it.</p>
+      <p id="reminder" class="hint" hidden>Your progress lives in this browser. Export it now and then to keep a copy.</p>
+      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · hold F gun · R missile (after the lock tone: box turns red) · T radar missile (needs radar on and WPN; MRM RNG shows when in range; the bar left of the altitude is the launch zone: thin = max range, thick = no escape, the caret is the target) · hold C flares + chaff when a MISSILE warning shows (against a radar missile, turn 90° to it: notch) · V radar on/off (radar finds him further out, but SPIKEs him and gives you away) · drone orders: 4 attack, 5 screen, 6 scout, 7 decoy, 8 rejoin, 9 weapons free/hold · hold Space padlock · drag the mouse to look around (the missile seeker follows your head) · 1 / 2 / 3 assist level · H helmet display (full / combat / minimal) · M sound on/off · Esc pause. Mouse aim can be turned on in Settings. Over 5 G your vision greys and narrows; hold too much G for too long and you black out. Phone: left thumb stick (or tilt, in Settings), right throttle, FIRE, MSL, MRM, FLR, RDR and LOCK buttons, ORD for drone orders, drag to look.</p>
+      <p class="hint vr-only">VR (seated): look around with your head. Right hand: thumbstick flies, trigger gun, A missile, B radar missile (hold B to switch the radar), thumbstick click countermeasures. Or hold the right grip to grab the stick and fly by tilting the controller; the thumbstick is then throttle (forward / back) and flicks left / right change the drone order, so you can fly with one hand. Left hand: thumbstick throttle, trigger countermeasures, X radar, Y next drone order, thumbstick click drone weapons free/hold. After a fight: A again, B leave VR. To recentre, hold the headset's menu button.</p>
+      <p id="version" class="hint"></p>
+    </main>
+  </body>
+</html>
