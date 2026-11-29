@@ -139,15 +139,19 @@ export class Controls {
     this.lookPointer = { id: -1, x: 0, y: 0 };
   }
 
-  /** Call once per frame. */
-  update(dt: number): FlightInput {
+  /** Call once per frame. `tilt` is stick deflection from the phone's motion sensor (gyro aiming), if on. */
+  update(dt: number, tilt: { roll: number; pitch: number } | null = null): FlightInput {
     const k = this.keys;
     let pitch = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
     let roll = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     const thrDelta = (k.has('ShiftLeft') || k.has('ShiftRight') ? 1 : 0) - (k.has('ControlLeft') || k.has('ControlRight') ? 1 : 0);
 
+    if (tilt && (tilt.roll !== 0 || tilt.pitch !== 0)) {
+      pitch = tilt.pitch;
+      roll = tilt.roll;
+    }
     if (this.stick.active) {
-      pitch = this.stick.dy; // drag down = pull, like a real stick
+      pitch = this.stick.dy; // drag down = pull, like a real stick (the thumb stick overrides tilt)
       roll = this.stick.dx;
     }
 

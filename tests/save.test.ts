@@ -44,9 +44,34 @@ describe('saves', () => {
     const r = deserialize(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.save.version).toBe(2);
+    expect(r.save.version).toBe(SAVE_VERSION);
     expect(r.save.pilot).toEqual({ callsign: 'Viper', level: 3, xp: 250 });
     expect(r.save.stats).toEqual({ flights: 12, flightSeconds: 900, lastExportAt: null, duelsWon: 0, duelsLost: 0 });
+  });
+
+  it('migrates a v2 save to v3, adding the new settings with safe defaults', () => {
+    const v2 = { version: 2, settings: { assist: 'manual', invertPitch: true, sensitivity: 1.4, quality: 'high', reducedMotion: true }, stats: { flights: 3, duelsWon: 2, duelsLost: 1 } };
+    const r = deserialize(JSON.stringify(v2));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.save.version).toBe(3);
+    expect(r.save.settings).toEqual({ assist: 'manual', invertPitch: true, sensitivity: 1.4, quality: 'high', reducedMotion: true, sound: true, gyro: false, touchLayout: 'standard' });
+    expect(r.save.stats.duelsWon).toBe(2);
+  });
+
+  it('replaces junk values from a hand-edited import with defaults', () => {
+    const junk = { version: 3, pilot: { callsign: 42, level: 'x', xp: -5 }, settings: { assist: 'foo', invertPitch: 'yes', quality: 'ultra', touchLayout: 'sideways', gyro: 1 }, stats: { flights: 'many', duelsWon: Infinity } };
+    const r = deserialize(JSON.stringify(junk));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.save.pilot).toEqual({ callsign: 'Rookie', level: 1, xp: 0 });
+    expect(r.save.settings.assist).toBe('assisted');
+    expect(r.save.settings.invertPitch).toBe(false);
+    expect(r.save.settings.quality).toBe('medium');
+    expect(r.save.settings.touchLayout).toBe('standard');
+    expect(r.save.settings.gyro).toBe(false);
+    expect(r.save.stats.flights).toBe(0);
+    expect(r.save.stats.duelsWon).toBe(0);
   });
 
   it('clamps out-of-range settings', () => {

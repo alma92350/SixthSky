@@ -5,12 +5,13 @@ import { defaultStore, readKey, writeKey, type KeyValueStore } from './storage';
  * Bump SAVE_VERSION whenever the shape changes, and add a migration below:
  * an old save must always load in a new build (tested in tests/save.test.ts).
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_KEY = 'sixthsky.save';
 const EXPORT_TAG = 'sixthsky-save';
 
 export type FlightAssist = 'assisted' | 'standard' | 'manual';
 export type Quality = 'low' | 'medium' | 'high';
+export type TouchLayout = 'standard' | 'mirrored';
 
 export interface SaveData {
   version: number;
@@ -24,6 +25,9 @@ export interface SaveData {
     sensitivity: number; // 0.5..2
     quality: Quality;
     reducedMotion: boolean;
+    sound: boolean;
+    gyro: boolean; // tilt the phone to fly (touch screens)
+    touchLayout: TouchLayout; // mirrored = stick on the right, buttons on the left
   };
   stats: { flights: number; flightSeconds: number; lastExportAt: string | null; duelsWon: number; duelsLost: number };
 }
@@ -36,7 +40,7 @@ export function newSave(now: Date = new Date()): SaveData {
     updatedAt: iso,
     pilot: { callsign: 'Rookie', level: 1, xp: 0 },
     unlocks: ['f-47'],
-    settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false },
+    settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard' },
     stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0 },
   };
 }
@@ -52,24 +56,61 @@ const migrations: Record<number, (d: AnyRecord) => void> = {
     stats.duelsLost = typeof stats.duelsLost === 'number' ? stats.duelsLost : 0;
     d.stats = stats;
   },
+  // v2 -> v3: settings screen (sound, gyro aiming, touch layout).
+  2: (d) => {
+    const settings = (d.settings && typeof d.settings === 'object' ? d.settings : {}) as AnyRecord;
+    if (typeof settings.sound !== 'boolean') settings.sound = true;
+    if (typeof settings.gyro !== 'boolean') settings.gyro = false;
+    if (settings.touchLayout !== 'standard' && settings.touchLayout !== 'mirrored') settings.touchLayout = 'standard';
+    d.settings = settings;
+  },
 };
 
 export type LoadResult = { ok: true; save: SaveData } | { ok: false; reason: 'empty' | 'corrupt' | 'future' | 'not-a-save' };
 
-/** Fills any missing field from a fresh save, so a partial or hand-edited save still loads. */
+/** Keeps a value only if it has the right type (or is one of the allowed values); otherwise the default. */
+const pickBool = (v: unknown, dflt: boolean): boolean => (typeof v === 'boolean' ? v : dflt);
+const pickNum = (v: unknown, dflt: number, lo = -Infinity, hi = Infinity): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
+const pickStr = (v: unknown, dflt: string): string => (typeof v === 'string' && v.length <= 40 ? v : dflt);
+const pickOne = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T => (allowed.includes(v as T) ? (v as T) : dflt);
+const rec = (v: unknown): AnyRecord => (v && typeof v === 'object' && !Array.isArray(v) ? (v as AnyRecord) : {});
+
+/**
+ * Builds a clean save from whatever was loaded: missing fields get defaults, and fields of the wrong type
+ * or with unknown values (a hand-edited or corrupted import) are replaced, so the game never runs on junk.
+ */
 function normalize(d: AnyRecord): SaveData {
   const base = newSave();
-  const pilot = { ...base.pilot, ...(d.pilot as AnyRecord | undefined) } as SaveData['pilot'];
-  const settings = { ...base.settings, ...(d.settings as AnyRecord | undefined) } as SaveData['settings'];
-  const stats = { ...base.stats, ...(d.stats as AnyRecord | undefined) } as SaveData['stats'];
+  const p = rec(d.pilot);
+  const s = rec(d.settings);
+  const st = rec(d.stats);
   return {
     version: SAVE_VERSION,
     createdAt: typeof d.createdAt === 'string' ? d.createdAt : base.createdAt,
     updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : base.updatedAt,
-    pilot,
+    pilot: {
+      callsign: pickStr(p.callsign, base.pilot.callsign),
+      level: Math.floor(pickNum(p.level, base.pilot.level, 1, 999)),
+      xp: Math.floor(pickNum(p.xp, base.pilot.xp, 0)),
+    },
     unlocks: Array.isArray(d.unlocks) ? (d.unlocks.filter((u) => typeof u === 'string') as string[]) : base.unlocks,
-    settings: { ...settings, sensitivity: Math.min(2, Math.max(0.5, Number(settings.sensitivity) || 1)) },
-    stats,
+    settings: {
+      assist: pickOne(s.assist, ['assisted', 'standard', 'manual'] as const, base.settings.assist),
+      invertPitch: pickBool(s.invertPitch, base.settings.invertPitch),
+      sensitivity: pickNum(Number(s.sensitivity), base.settings.sensitivity, 0.5, 2),
+      quality: pickOne(s.quality, ['low', 'medium', 'high'] as const, base.settings.quality),
+      reducedMotion: pickBool(s.reducedMotion, base.settings.reducedMotion),
+      sound: pickBool(s.sound, base.settings.sound),
+      gyro: pickBool(s.gyro, base.settings.gyro),
+      touchLayout: pickOne(s.touchLayout, ['standard', 'mirrored'] as const, base.settings.touchLayout),
+    },
+    stats: {
+      flights: Math.floor(pickNum(st.flights, 0, 0)),
+      flightSeconds: Math.floor(pickNum(st.flightSeconds, 0, 0)),
+      lastExportAt: typeof st.lastExportAt === 'string' ? st.lastExportAt : null,
+      duelsWon: Math.floor(pickNum(st.duelsWon, 0, 0)),
+      duelsLost: Math.floor(pickNum(st.duelsLost, 0, 0)),
+    },
   };
 }
 

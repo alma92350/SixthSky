@@ -71,9 +71,9 @@ body.in-flight #look { display: block; }
 .pipper { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px; border: 2px dotted var(--hud); border-radius: 50%; }
 .pipper::after { content: ''; position: absolute; left: 15px; top: 15px; width: 4px; height: 4px; margin: -1px; background: var(--hud); border-radius: 50%; }
 #hud-mwarn { position: absolute; top: calc(30% + 44px); left: 50%; transform: translateX(-50%); padding: 4px 14px; border: 2px solid #ff5c4d; color: #ff5c4d; letter-spacing: 0.25em; animation: warn-blink 0.3s steps(2) infinite; }
-.pad-btn.fire-btn { right: 90px; bottom: 34px; width: 84px; height: 84px; font-size: 15px; border-color: #ff8a7a; color: #ff8a7a; }
-.pad-btn.msl-btn { right: 96px; bottom: 136px; }
-.pad-btn { position: fixed; right: 18px; bottom: 270px; width: 64px; height: 64px; border-radius: 50%; padding: 0; font-size: 13px; letter-spacing: 0.08em; color: var(--hud); border-color: var(--hud); background: rgba(10, 18, 26, 0.55); touch-action: none; }
+.pad-btn.fire-btn { right: 92px; bottom: 28px; width: 96px; height: 96px; font-size: 16px; border-color: #ff8a7a; color: #ff8a7a; }
+.pad-btn.msl-btn { right: 104px; bottom: 140px; }
+.pad-btn { position: fixed; right: 18px; bottom: 270px; width: 72px; height: 72px; border-radius: 50%; padding: 0; font-size: 13px; letter-spacing: 0.08em; color: var(--hud); border-color: var(--hud); background: rgba(10, 18, 26, 0.55); touch-action: none; }
 .pad-btn.on { background: var(--hud); color: #04121f; }
 
 /* Touch controls: only on touch screens, only in flight */
@@ -97,3 +97,25 @@ body.in-flight #pause { display: block; }
 /* Update banner */
 #update { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 8px 10px 8px 16px; background: var(--panel); border: 1px solid #2f4357; border-radius: 12px; z-index: 10; }
 body.in-flight #update { display: none; }
+
+/* Left-handed touch layout: mirror the controls */
+body.layout-mirrored #stick { left: auto; right: 0; }
+body.layout-mirrored #stick-knob { left: auto; right: 70px; }
+body.layout-mirrored .throttle-wrap { right: auto; left: 18px; }
+body.layout-mirrored .pad-btn { right: auto; left: 18px; }
+body.layout-mirrored .pad-btn.fire-btn { left: 92px; }
+body.layout-mirrored .pad-btn.msl-btn { left: 104px; }
+
+/* Pause and settings panels */
+.panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 460px); max-height: 92vh; overflow-y: auto; padding: 18px 20px; background: rgba(10, 18, 26, 0.97); border: 1px solid #2f4357; border-radius: 14px; z-index: 6; text-align: center; }
+.panel h2 { margin: 0 0 12px; letter-spacing: 0.2em; font-size: 1.3rem; }
+.panel .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+#settings-form { display: grid; gap: 10px; text-align: left; }
+#settings-form label { display: grid; gap: 4px; font-size: 0.95rem; }
+#settings-form label.check { display: flex; align-items: center; gap: 8px; }
+#settings-form select, #settings-form input[type='range'] { font: inherit; width: 100%; min-height: 36px; }
+#settings-form input[type='checkbox'] { width: 22px; height: 22px; }
+#settings-form fieldset { border: 1px solid #2f4357; border-radius: 10px; display: grid; gap: 10px; }
+@media (pointer: fine) { #settings-form .touch-only { display: none; } }
+/* With the buttons on the left, the corner readout moves right so LOCK does not cover it. */
+body.layout-mirrored .hud-tl { left: auto; right: 56px; justify-items: end; text-align: right; }

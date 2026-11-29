@@ -40,7 +40,52 @@
       <button id="fire" class="pad-btn fire-btn" aria-label="Gun: hold to fire">FIRE</button>
       <label class="throttle-wrap">THR<input id="throttle" type="range" min="0" max="100" value="60" orient="vertical" /></label>
     </div>
-    <button id="pause" class="ghost" aria-label="Back to menu">⏸</button>
+    <button id="pause" class="ghost" aria-label="Pause">⏸</button>
+    <section id="paused" class="panel" hidden>
+      <h2>PAUSED</h2>
+      <div class="row">
+        <button id="resume" class="primary">Resume</button>
+        <button id="pause-settings">Settings</button>
+        <button id="quit">Leave the fight</button>
+      </div>
+    </section>
+
+    <section id="settings" class="panel" hidden aria-label="Settings">
+      <h2>SETTINGS</h2>
+      <form id="settings-form">
+        <label>Flight assist
+          <select name="assist">
+            <option value="assisted">Assisted: auto-trim, cannot stall</option>
+            <option value="standard">Standard: angle-of-attack limiter</option>
+            <option value="manual">Full manual: can stall</option>
+          </select>
+        </label>
+        <label>Stick sensitivity <input name="sensitivity" type="range" min="0.5" max="2" step="0.1" /></label>
+        <label class="check"><input name="invertPitch" type="checkbox" /> Invert pitch</label>
+        <label>Graphics
+          <select name="quality">
+            <option value="low">Low (saves battery)</option>
+            <option value="medium">Medium</option>
+            <option value="high">High (sharpest)</option>
+          </select>
+        </label>
+        <label class="check"><input name="reducedMotion" type="checkbox" /> Reduced motion (no head shake, softer vision effects)</label>
+        <label class="check"><input name="sound" type="checkbox" /> Sound</label>
+        <fieldset class="touch-only">
+          <legend>Touch</legend>
+          <label class="check"><input name="gyro" type="checkbox" /> Tilt the phone to fly (gyro)</label>
+          <p id="gyro-note" class="hint" hidden>Motion sensors are not available or permission was refused.</p>
+          <label>Layout
+            <select name="touchLayout">
+              <option value="standard">Stick left, buttons right</option>
+              <option value="mirrored">Left-handed: stick right, buttons left</option>
+            </select>
+          </label>
+        </fieldset>
+      </form>
+      <div class="row"><button id="close-settings" class="primary">Done</button></div>
+    </section>
+
     <section id="result" hidden aria-live="polite">
       <h2 id="result-title">Victory</h2>
       <p id="result-detail"></p>
@@ -56,6 +101,7 @@
       <p id="pilot"></p>
       <button id="fly" class="primary">Duel</button>
       <div class="row">
+        <button id="open-settings">Settings</button>
         <button id="install" hidden>Install app</button>
         <button id="export">Export progress</button>
         <button id="import">Import progress</button>
@@ -64,7 +110,7 @@
       <p id="install-ios" class="hint" hidden>To install on iPhone or iPad: tap Share, then "Add to Home Screen".</p>
       <p id="save-warning" class="hint" hidden>The saved progress in this browser comes from a newer version of the game, so it is protected and new progress is not saved. Update the game, or import a save to replace it.</p>
       <p id="reminder" class="hint" hidden>Your progress lives in this browser. Export it now and then to keep a copy.</p>
-      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · hold F gun · R missile (after the lock tone: box turns red) · hold Space padlock · drag the mouse to look around (the missile seeker follows your head) · 1 / 2 / 3 assist level · M sound on/off · Esc menu. Over 5 G your vision greys and narrows; hold too much G for too long and you black out. Phone: left thumb stick, right throttle, FIRE, MSL and LOCK buttons, drag to look.</p>
+      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · hold F gun · R missile (after the lock tone: box turns red) · hold Space padlock · drag the mouse to look around (the missile seeker follows your head) · 1 / 2 / 3 assist level · M sound on/off · Esc pause. Over 5 G your vision greys and narrows; hold too much G for too long and you black out. Phone: left thumb stick (or tilt, in Settings), right throttle, FIRE, MSL and LOCK buttons, drag to look.</p>
       <p id="version" class="hint"></p>
     </main>
     <script type="module" src="./src/main.ts"></script>
