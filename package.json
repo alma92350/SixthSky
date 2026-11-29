@@ -1,6 +1,6 @@
 {
   "name": "sixthsky",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Sixth Sky: first-person sixth-generation fighter dogfights in the browser (PC, phones, later WebXR on Quest).",
@@ -21,6 +21,7 @@
     "vitest": "3.2.4"
   },
   "dependencies": {
+    "qrcode-generator": "^1.4.4",
     "three": "^0.170.0"
   }
 }

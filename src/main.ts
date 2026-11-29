@@ -1,13 +1,17 @@
 import './ui/style.css';
 import { exportText, importText, SaveStore, shouldRemindExport, type FlightAssist, type SaveData } from './core/save';
 import { requestPersistentStorage } from './core/storage';
-import { APP_VERSION } from './core/version';
+import { APP_BUILD, APP_VERSION } from './core/version';
+import qrcode from 'qrcode-generator';
 import { anglesToward, centeredHead, directionInBody, lookDirection, updateHead } from './flight/head';
 import { isConscious, visionOf } from './flight/pilot';
 import { WARDEN, initialState, RONIN, makeState, pathAttitude, step, type FlightState } from './flight/model';
 import { Bot, BOT_SKILLS, steerNose } from './sim/bot';
-import { ENEMY_JET } from './content/aircraft';
-import { createDuel, entity, pilotContext, stepDuel, type Duel } from './sim/duel';
+import { ENEMY_JET, PLAYER_JET } from './content/aircraft';
+import { createDuel, entity, pilotContext, stepDuel, type Duel, type DuelEvent } from './sim/duel';
+import type { Side } from './sim/missile';
+import { PeerLink } from './net/peer';
+import { applySnapshot, snapshotOf } from './net/protocol';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
 import { MRM } from './sim/missile';
@@ -54,7 +58,27 @@ const bogeyDir = { x: 0, y: 0, z: -1 };
 // as the headless tests, so what the tests prove is what the game plays.
 let duel: Duel = newDuel(1);
 let ai = new Bot(1);
+// Peer-to-peer Duel (FR-14): 'ai' = against the bot; 'host' runs the fight for a friend (who flies the Ronin);
+// 'guest' flies the Ronin and draws the fight the host sends.
+type Mode = 'ai' | 'host' | 'guest';
+let mode: Mode = 'ai';
+let my: Side = 'a';
+let op: Side = 'b';
+let link: PeerLink | null = null;
+let remoteCmd: Command = { input: { pitch: 0, roll: 0, throttle: 0.6 }, fire: false };
+let netClock = 0;
+const NET_TICK = 1 / 30; // s between network messages
+const guestPending = { fireMissile: false, fireRadarMissile: false };
+const netHits = { scored: false, took: false };
+/** Host: events of every step since the last snapshot (the guest must see each hit and kill, not just the last step's). */
+let hostEvents: DuelEvent[] = [];
 let resultShownIn = -1; // s until the result screen appears after a kill (-1: not pending)
+
+/** A Duel against a friend: one Warden, one Ronin, no drones. */
+function newP2PDuel(): Duel {
+  const start = initialState();
+  return createDuel(1, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS));
+}
 
 function newDuel(seed: number): Duel {
   const start = initialState();
@@ -112,6 +136,11 @@ function bankFlight(outcome: 'won' | 'lost' | 'none'): void {
 function endFlight(): void {
   if (flying) bankFlight('none');
   flying = false;
+  if (link) {
+    link.close();
+    link = null;
+  }
+  mode = 'ai';
   setPaused(false);
   resultShownIn = -1;
   $('result').hidden = true;
@@ -124,8 +153,9 @@ function showResult(): void {
   const r = duel.result;
   if (!r) return;
   flying = false;
-  const won = r.winner === 'a';
-  const lost = r.winner === 'b' || (r.winner === null && r.reason !== 'timeout');
+  const won = r.winner === my;
+  const lost = r.winner === op || (r.winner === null && r.reason !== 'timeout');
+  const foe = mode === 'ai' ? ENEMY_JET : my === 'a' ? `friend's ${ENEMY_JET}` : `friend's ${PLAYER_JET}`;
   bankFlight(won ? 'won' : lost ? 'lost' : 'none');
   const secs = Math.round(r.time);
   const weapon = r.reason === 'missile' ? 'with a missile' : 'with the gun';
@@ -133,10 +163,10 @@ function showResult(): void {
   let detail: string;
   if (won) {
     title = 'VICTORY';
-    detail = r.reason === 'crash' ? `The ${ENEMY_JET} flew into the sea after ${secs} s.` : `${ENEMY_JET} destroyed ${weapon} in ${secs} s.`;
-  } else if (r.winner === 'b') {
+    detail = r.reason === 'crash' ? `The ${foe} flew into the sea after ${secs} s.` : `The ${foe} is down, ${weapon}, in ${secs} s.`;
+  } else if (r.winner === op) {
     title = r.reason === 'crash' ? 'CRASHED' : 'SHOT DOWN';
-    detail = r.reason === 'crash' ? `You flew into the sea after ${secs} s.` : `The ${ENEMY_JET} got you ${weapon} after ${secs} s.`;
+    detail = r.reason === 'crash' ? `You flew into the sea after ${secs} s.` : `The ${foe} got you ${weapon} after ${secs} s.`;
   } else {
     title = 'DRAW';
     detail = `Both jets went down after ${secs} s.`;
@@ -144,13 +174,19 @@ function showResult(): void {
   $('result-title').textContent = title;
   $('result-detail').textContent = `${detail} Record: ${save.stats.duelsWon} won, ${save.stats.duelsLost} lost.`;
   $('result').className = won ? 'win' : 'loss';
+  $('again').hidden = mode !== 'ai'; // a rematch with a friend needs new codes
   $('result').hidden = false;
 }
 
-function startFlight(): void {
+function startFlight(m: Mode = 'ai'): void {
   audio.start(); // always from a click or key press, as browsers require
+  mode = m;
+  my = m === 'guest' ? 'b' : 'a';
+  op = my === 'a' ? 'b' : 'a';
   const seed = save.stats.flights + 1; // a different (but reproducible) fight each time
-  duel = newDuel(seed);
+  duel = m === 'ai' ? newDuel(seed) : newP2PDuel();
+  remoteCmd = { input: { pitch: 0, roll: 0, throttle: 0.6 }, fire: false };
+  netClock = 0;
   ai = new Bot(seed, BOT_SKILLS[save.settings.difficulty]);
   resultShownIn = -1;
   $('result').hidden = true;
@@ -158,7 +194,7 @@ function startFlight(): void {
   head = centeredHead();
   controls.resetView();
   gyro.recenter(); // the grip at the start is "stick centred"
-  aimAz = pathAttitude(duel.a.state).heading;
+  aimAz = pathAttitude(duel[my].state).heading;
   aimEl = 0;
   lastAimDir = null;
   setPaused(false);
@@ -218,7 +254,8 @@ function frame(now: number): void {
   last = now;
   let scoredHit = false;
   let tookHit = false;
-  if (flying && !paused) {
+  // Against the bot, pause freezes the fight; with a friend the shared fight goes on.
+  if (flying && (!paused || mode !== 'ai')) {
     const scale = governor.sample(lastFrameMs);
     if (scale !== null) {
       world.setRenderScale(scale);
@@ -233,10 +270,10 @@ function frame(now: number): void {
       const aimDir = aimDirOf();
       const losRate = lastAimDir ? Math.acos(Math.min(1, aimDir.x * lastAimDir.x + aimDir.y * lastAimDir.y + aimDir.z * lastAimDir.z)) / Math.max(dt, 1e-3) : 0;
       lastAimDir = aimDir;
-      if (!controls.manualActive) Object.assign(input, steerNose(duel.a.state, duel.a.airframe, aimDir, losRate, input.assist ?? 'assisted'));
+      if (!controls.manualActive) Object.assign(input, steerNose(duel[my].state, duel[my].airframe, aimDir, losRate, input.assist ?? 'assisted'));
     }
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
-    const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
+    const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel[my].state, head) : undefined;
     const order = controls.takeDroneOrder();
     const toggle = controls.takeWeaponsToggle();
     const player: Command = {
@@ -248,43 +285,70 @@ function frame(now: number): void {
       radar: controls.radarOn,
       cue,
       droneOrder: order ?? undefined,
-      droneWeaponsFree: toggle ? !duel.orders.a.weaponsFree : undefined,
+      droneWeaponsFree: toggle ? !duel.orders[my].weaponsFree : undefined,
     };
-    acc += dt;
-    while (acc >= STEP) {
-      // The bot fights whichever of our aircraft it has chosen (the Warden or a drone).
-      const bot = ai.decide(duel.b, entity(duel, duel.b.targetId) ?? duel.a, STEP, pilotContext(duel, 'b'));
-      stepDuel(duel, player, bot, STEP);
-      // After the kill the fight is frozen; a surviving player keeps flying until the result screen.
-      if (duel.result && isAlive(duel.a)) duel.a.state = step(duel.a.state, input, STEP, duel.a.airframe);
-      player.fireMissile = false; // one launch per press
-      player.fireRadarMissile = false;
-      player.droneOrder = undefined;
-      player.droneWeaponsFree = undefined;
-      for (const e of duel.events) {
-        if (e.type === 'gun-hit' || e.type === 'missile-hit') {
-          if (e.by === 'a') scoredHit = true;
-          else tookHit = true;
+    if (mode === 'guest') {
+      // The guest does not run the fight: it sends its controls and draws the host's snapshots.
+      guestPending.fireMissile ||= !!player.fireMissile;
+      guestPending.fireRadarMissile ||= !!player.fireRadarMissile;
+      netClock += dt;
+      if (netClock >= NET_TICK && link) {
+        netClock = 0;
+        link.send({ t: 'cmd', c: { ...player, fireMissile: guestPending.fireMissile, fireRadarMissile: guestPending.fireRadarMissile } });
+        guestPending.fireMissile = guestPending.fireRadarMissile = false;
+      }
+      if (netHits.scored) scoredHit = true;
+      if (netHits.took) tookHit = true;
+      netHits.scored = netHits.took = false;
+    } else {
+      acc += dt;
+      while (acc >= STEP) {
+        // The other side: the friend's latest controls, or the bot fighting whichever of our aircraft it chose.
+        const other = mode === 'host' ? remoteCmd : ai.decide(duel[op], entity(duel, duel[op].targetId) ?? duel[my], STEP, pilotContext(duel, op));
+        stepDuel(duel, player, other, STEP);
+        if (mode === 'host') {
+          remoteCmd = { ...remoteCmd, fireMissile: false, fireRadarMissile: false };
+          hostEvents.push(...duel.events);
         }
-        if (e.type === 'kill') {
-          const dead = e.by === 'a' ? duel.b : duel.a;
-          world.explode(dead.state);
-          if (e.by === 'a') world.setBogeyVisible(false);
+        // After the kill the fight is frozen; a surviving player keeps flying until the result screen.
+        if (duel.result && isAlive(duel[my])) duel[my].state = step(duel[my].state, input, STEP, duel[my].airframe);
+        player.fireMissile = false; // one launch per press
+        player.fireRadarMissile = false;
+        player.droneOrder = undefined;
+        player.droneWeaponsFree = undefined;
+        for (const e of duel.events) {
+          if (e.type === 'gun-hit' || e.type === 'missile-hit') {
+            if (e.by === my) scoredHit = true;
+            else tookHit = true;
+          }
+          if (e.type === 'kill') {
+            const dead = e.by === my ? duel[op] : duel[my];
+            world.explode(dead.state);
+            if (e.by === my) world.setBogeyVisible(false);
+          }
+        }
+        acc -= STEP;
+      }
+      if (mode === 'host' && link) {
+        netClock += dt;
+        if (netClock >= NET_TICK) {
+          netClock = 0;
+          link.send({ t: 'snap', s: { ...snapshotOf(duel), events: hostEvents } });
+          hostEvents = [];
         }
       }
-      acc -= STEP;
     }
     flightSeconds += dt;
     if (duel.result && resultShownIn < 0) resultShownIn = 1.5; // let the fireball play first
   }
-  if (resultShownIn >= 0 && !paused) {
+  if (resultShownIn >= 0 && (!paused || mode !== 'ai')) {
     resultShownIn -= dt;
     if (resultShownIn < 0 && flying) showResult();
   }
 
-  const flight = duel.a.state;
+  const flight = duel[my].state;
   world.update(flight);
-  world.setBogey(duel.b.state);
+  world.setBogey(duel[op].state);
   world.setMissiles(duel.missiles);
   world.setFlares(duel.flares);
   world.setDrones(duel.drones.map((dr) => (entity(duel, dr.id) ? dr.f.state : null)));
@@ -293,9 +357,9 @@ function frame(now: number): void {
   // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
   const padlockOn = controls.padlock && flying;
   // You can only look at what you have found: padlock needs a track, and aims at the estimate.
-  const level = trackLevel(duel.a.track);
-  const known = duel.b.health > 0 && (level === 'tracked' || level === 'weapons');
-  const toBogey = padlockOn && known ? anglesToward(directionInBody(flight, world.directionTo(duel.a.track.pos))) : null;
+  const level = trackLevel(duel[my].track);
+  const known = duel[op].health > 0 && (level === 'tracked' || level === 'weapons');
+  const toBogey = padlockOn && known ? anglesToward(directionInBody(flight, world.directionTo(duel[my].track.pos))) : null;
   const moved = updateHead(head, { padlock: toBogey, look: controls.takeLook(), looking: controls.looking }, dt);
   head = moved.head;
   // Under G the head is pushed down; hard manoeuvres and buffet near the stall shake it a little
@@ -305,56 +369,56 @@ function frame(now: number): void {
   const shakeAmp = save.settings.reducedMotion || !flying ? 0 : Math.max(0, g - 6) * 0.0012 + (flight.stalled ? 0.004 : 0);
   const shake = { yaw: shakeAmp * Math.sin(shakeTime * 37), pitch: shakeAmp * Math.sin(shakeTime * 53 + 1) };
   world.setHead(head, save.settings.reducedMotion ? 0 : Math.min(0.08, Math.max(0, g - 1) * 0.01), shake);
-  audio.update(g, isConscious(duel.a.body), flying && !paused);
+  audio.update(g, isConscious(duel[my].body), flying && !paused);
   const padlockStatus: PadlockStatus = !padlockOn ? 'off' : !known || !moved.padlockInLimits ? 'out' : 'locked';
   padlockBtn.classList.toggle('on', controls.padlockLatched);
 
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const est = known ? world.pointOnScreen(duel.a.track.pos, w, h) : null;
+  const est = known ? world.pointOnScreen(duel[my].track.pos, w, h) : null;
   const bogey = est ? { x: est.x, y: est.y, dist: est.dist } : null;
-  const vague = duel.b.health > 0 && level === 'suspected' ? world.pointOnScreen(duel.a.track.pos, w, h, trackErrorRadius(duel.a.track, 1000)) : null;
-  if (vague) vague.radiusPx = world.pointOnScreen(duel.a.track.pos, w, h, trackErrorRadius(duel.a.track, vague.dist))?.radiusPx ?? 40;
+  const vague = duel[op].health > 0 && level === 'suspected' ? world.pointOnScreen(duel[my].track.pos, w, h, trackErrorRadius(duel[my].track, 1000)) : null;
+  if (vague) vague.radiusPx = world.pointOnScreen(duel[my].track.pos, w, h, trackErrorRadius(duel[my].track, vague.dist))?.radiusPx ?? 40;
   const inGunRange = bogey !== null && bogey.dist < GUN.range * 1.6;
   hud.update(
     {
       flight,
       throttle: controls.state.throttle,
       assist: save.settings.assist,
-      bogey: bogey && { ...bogey, health: duel.b.health },
+      bogey: bogey && { ...bogey, health: duel[op].health },
       fpm: world.pathOnScreen(w, h),
       padlock: padlockStatus,
-      pipper: inGunRange ? world.dirOnScreen(pipperDirection(flight, duel.b.state), w, h) : null,
-      health: duel.a.health,
-      ammo: duel.a.ammo,
-      missiles: duel.a.missiles,
-      flares: duel.a.flares,
-      chaff: duel.a.chaff,
-      radarMissiles: duel.a.radarMissiles,
-      trackRange: level !== 'none' ? Math.hypot(duel.a.track.pos.x - flight.x, duel.a.track.pos.y - flight.y, duel.a.track.pos.z - flight.z) : null,
+      pipper: inGunRange ? world.dirOnScreen(pipperDirection(flight, duel[op].state), w, h) : null,
+      health: duel[my].health,
+      ammo: duel[my].ammo,
+      missiles: duel[my].missiles,
+      flares: duel[my].flares,
+      chaff: duel[my].chaff,
+      radarMissiles: duel[my].radarMissiles,
+      trackRange: level !== 'none' ? Math.hypot(duel[my].track.pos.x - flight.x, duel[my].track.pos.y - flight.y, duel[my].track.pos.z - flight.z) : null,
       mrmInRange:
-        duel.b.health > 0 &&
-        duel.a.radarOn &&
+        duel[op].health > 0 &&
+        duel[my].radarOn &&
         level === 'weapons' &&
-        duel.a.radarMissiles > 0 &&
-        Math.hypot(duel.a.track.pos.x - flight.x, duel.a.track.pos.y - flight.y, duel.a.track.pos.z - flight.z) <= MRM.maxRange,
-      seeker: hasLock(duel.a) ? 'locked' : duel.a.lockTime > 0 ? 'tracking' : 'none',
-      missileWarning: flying && pilotContext(duel, 'a').incoming.length > 0,
+        duel[my].radarMissiles > 0 &&
+        Math.hypot(duel[my].track.pos.x - flight.x, duel[my].track.pos.y - flight.y, duel[my].track.pos.z - flight.z) <= MRM.maxRange,
+      seeker: hasLock(duel[my]) ? 'locked' : duel[my].lockTime > 0 ? 'tracking' : 'none',
+      missileWarning: flying && pilotContext(duel, my).incoming.length > 0,
       scoredHit,
       tookHit,
-      vision: visionOf(duel.a.body),
+      vision: visionOf(duel[my].body),
       aim: save.settings.mouseAim && flying ? world.dirOnScreen(aimDirOf(), w, h) : null,
-      threatArrow: flying && duel.b.health > 0 && level !== 'none' ? world.edgeArrow(world.directionTo(duel.a.track.pos), w, h) : null,
+      threatArrow: flying && duel[op].health > 0 && level !== 'none' ? world.edgeArrow(world.directionTo(duel[my].track.pos), w, h) : null,
       contact: vague ? { x: vague.x, y: vague.y, radiusPx: vague.radiusPx } : null,
-      track: duel.b.health > 0 ? level : 'none',
-      radarOn: duel.a.radarOn,
-      spiked: flying && !!pilotContext(duel, 'a').spiked,
-      drones: flying
+      track: duel[op].health > 0 ? level : 'none',
+      radarOn: duel[my].radarOn,
+      spiked: flying && !!pilotContext(duel, my).spiked,
+      drones: flying && duel.drones.some((dr) => dr.side === my)
         ? {
             marks: duel.drones.map((dr) => (entity(duel, dr.id) ? world.pointOnScreen(dr.f.state, w, h) : null)),
             alive: duel.drones.filter((dr) => entity(duel, dr.id)).length,
-            order: duel.orders.a.order,
-            weaponsFree: duel.orders.a.weaponsFree,
+            order: duel.orders[my].order,
+            weaponsFree: duel.orders[my].weaponsFree,
           }
         : null,
     },
@@ -408,7 +472,7 @@ async function onSettingChange(el: HTMLInputElement | HTMLSelectElement): Promis
 }
 
 // Wiring
-$('fly').addEventListener('click', startFlight);
+$('fly').addEventListener('click', () => startFlight('ai'));
 $('pause').addEventListener('click', () => setPaused(true));
 $('resume').addEventListener('click', () => setPaused(false));
 $('quit').addEventListener('click', endFlight);
@@ -416,6 +480,158 @@ $('open-settings').addEventListener('click', openSettings);
 $('pause-settings').addEventListener('click', openSettings);
 $('close-settings').addEventListener('click', () => ($('settings').hidden = true));
 $<HTMLFormElement>('settings-form').addEventListener('change', (e) => void onSettingChange(e.target as HTMLInputElement | HTMLSelectElement));
+// ---- Duel a friend (FR-14) ----
+const p2pStatus = (text: string) => ($('p2p-status').textContent = text);
+
+function qrDataUrl(text: string): string {
+  const q = qrcode(0, 'L');
+  q.addData(text);
+  q.make();
+  return q.createDataURL(4, 8);
+}
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    p2pStatus('Copied.');
+  } catch {
+    p2pStatus('Copy did not work here: select the code and copy it by hand.');
+  }
+}
+
+/** Messages from the friend, for both roles. */
+function wireLink(l: PeerLink, role: 'host' | 'guest'): void {
+  link = l;
+  l.onState = (s) => {
+    if (s === 'open') {
+      p2pStatus('Connected. Checking versions...');
+      if (role === 'guest') l.send({ t: 'hello', build: APP_BUILD });
+    }
+    if (s === 'closed' && link === l) {
+      if (flying && mode !== 'ai') {
+        endFlight();
+        alert('The connection to your friend was lost.');
+      } else p2pStatus('Not connected.');
+    }
+  };
+  l.onMessage = (m) => {
+    if (m.t === 'hello') {
+      if (role === 'host') {
+        const ok = m.build === APP_BUILD;
+        l.send({ t: 'hello', build: APP_BUILD, ok });
+        if (!ok) return p2pStatus('Your friend runs a different version of the game: both of you, reload to update, then try again.');
+        $('p2p').hidden = true;
+        startFlight('host');
+      } else {
+        if (!m.ok || m.build !== APP_BUILD) return p2pStatus('The host runs a different version of the game: both of you, reload to update, then try again.');
+        $('p2p').hidden = true;
+        startFlight('guest');
+      }
+    } else if (m.t === 'cmd' && role === 'host') {
+      // Keep one-shot presses (missile launches) until the fight has used them.
+      remoteCmd = { ...m.c, fireMissile: m.c.fireMissile || remoteCmd.fireMissile, fireRadarMissile: m.c.fireRadarMissile || remoteCmd.fireRadarMissile };
+    } else if (m.t === 'snap' && role === 'guest') {
+      applySnapshot(duel, m.s);
+      for (const e of m.s.events) {
+        if (e.type === 'gun-hit' || e.type === 'missile-hit') {
+          if (e.by === my) netHits.scored = true;
+          else netHits.took = true;
+        }
+        if (e.type === 'kill') {
+          world.explode((e.by === my ? duel[op] : duel[my]).state);
+          if (e.by === my) world.setBogeyVisible(false);
+        }
+      }
+    } else if (m.t === 'bye') {
+      l.close();
+    }
+  };
+}
+
+function resetP2P(): void {
+  link?.close();
+  link = null;
+  for (const id of ['p2p-host-box', 'p2p-join-box', 'p2p-reply-box', 'p2p-video']) $(id).hidden = true;
+  $('p2p-choose').hidden = false;
+  $<HTMLTextAreaElement>('p2p-host-reply').value = '';
+  $<HTMLTextAreaElement>('p2p-join-code').value = '';
+  $('p2p-scan').hidden = !('BarcodeDetector' in window);
+  p2pStatus('');
+}
+
+$('open-p2p').addEventListener('click', () => {
+  resetP2P();
+  $('p2p').hidden = false;
+});
+$('p2p-close').addEventListener('click', () => {
+  resetP2P();
+  $('p2p').hidden = true;
+});
+$('p2p-host').addEventListener('click', async () => {
+  $('p2p-choose').hidden = true;
+  p2pStatus('Making the invite...');
+  try {
+    const { link: l, code } = await PeerLink.host();
+    wireLink(l, 'host');
+    $<HTMLTextAreaElement>('p2p-host-code').value = code;
+    $<HTMLImageElement>('p2p-host-qr').src = qrDataUrl(code);
+    $('p2p-host-box').hidden = false;
+    p2pStatus('Waiting for the reply code.');
+  } catch {
+    p2pStatus('This browser cannot open a direct connection (WebRTC).');
+  }
+});
+$('p2p-copy-host').addEventListener('click', () => void copyText($<HTMLTextAreaElement>('p2p-host-code').value));
+$('p2p-connect').addEventListener('click', async () => {
+  if (!link) return;
+  const ok = await link.accept($<HTMLTextAreaElement>('p2p-host-reply').value);
+  p2pStatus(ok ? 'Connecting...' : 'That is not a reply code. It starts with S6 and comes from your friend.');
+});
+$('p2p-join').addEventListener('click', () => {
+  $('p2p-choose').hidden = true;
+  $('p2p-join-box').hidden = false;
+});
+$('p2p-make-reply').addEventListener('click', async () => {
+  p2pStatus('Making your reply...');
+  const r = await PeerLink.join($<HTMLTextAreaElement>('p2p-join-code').value).catch(() => null);
+  if (!r) return p2pStatus('That is not an invite code. It starts with S6 and comes from the host.');
+  wireLink(r.link, 'guest');
+  $<HTMLTextAreaElement>('p2p-join-reply').value = r.code;
+  $<HTMLImageElement>('p2p-join-qr').src = qrDataUrl(r.code);
+  $('p2p-reply-box').hidden = false;
+  p2pStatus('Send the reply to the host, then wait: the fight starts when the host connects.');
+});
+$('p2p-copy-join').addEventListener('click', () => void copyText($<HTMLTextAreaElement>('p2p-join-reply').value));
+// Scan a QR code with the camera where the browser can read barcodes (e.g. Chrome on Android).
+$('p2p-scan').addEventListener('click', async () => {
+  const video = $<HTMLVideoElement>('p2p-video');
+  try {
+    const Detector = (window as unknown as { BarcodeDetector: new (o: { formats: string[] }) => { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+    const detector = new Detector({ formats: ['qr_code'] });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    video.srcObject = stream;
+    video.hidden = false;
+    await video.play();
+    const stop = () => {
+      stream.getTracks().forEach((tr) => tr.stop());
+      video.hidden = true;
+    };
+    const look = async () => {
+      if (video.hidden) return;
+      const codes = await detector.detect(video).catch(() => []);
+      const hit = codes.find((c) => c.rawValue.startsWith('S6'));
+      if (hit) {
+        $<HTMLTextAreaElement>('p2p-join-code').value = hit.rawValue;
+        stop();
+        p2pStatus('Invite scanned. Make your reply.');
+      } else setTimeout(() => void look(), 300);
+    };
+    void look();
+  } catch {
+    p2pStatus('The camera is not available: paste the code instead.');
+  }
+});
+
 // Touch order bar (FR-07): ORD opens it, a tap gives the order and closes it.
 $('orders').addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -428,7 +644,7 @@ $('order-bar').addEventListener('pointerdown', (e) => {
   controls.queueOrder(b.dataset.order as 'attack');
   $('order-bar').hidden = true;
 });
-$('again').addEventListener('click', startFlight);
+$('again').addEventListener('click', () => startFlight('ai'));
 $('to-menu').addEventListener('click', endFlight);
 $('install').addEventListener('click', () => void promptInstall().then(renderMenu));
 $('export').addEventListener('click', downloadSave);
@@ -467,7 +683,7 @@ window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
   // Backgrounding the tab (notification shade, app switch) pauses the fight instead of ending it.
   if (document.visibilityState === 'hidden') {
-    if (flying) setPaused(true);
+    if (flying && mode === 'ai') setPaused(true);
     persist();
   }
 });
