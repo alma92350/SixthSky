@@ -30,6 +30,9 @@ export class Controls {
   private padGun = false;
   private missileQueued = false;
   private padMissileWas = false;
+  /** Radar on or off (toggled by V, the RDR button or gamepad X). */
+  radarOn = true;
+  private padRadarWas = false;
   /** Mouse-aim mode (PC): mouse movement moves an aim point instead of the head; Alt held = free look. */
   mouseAim = false;
   private aimMove = { yaw: 0, pitch: 0 };
@@ -45,9 +48,11 @@ export class Controls {
     fireBtn: HTMLElement,
     missileBtn: HTMLElement,
     flareBtn: HTMLElement,
+    radarBtn: HTMLElement,
   ) {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyR' && !e.repeat) this.missileQueued = true;
+      if (e.code === 'KeyV' && !e.repeat) this.radarOn = !this.radarOn;
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
@@ -116,6 +121,10 @@ export class Controls {
     const stopGun = () => (this.gunTouch = false);
     fireBtn.addEventListener('pointerup', stopGun);
     fireBtn.addEventListener('pointercancel', stopGun);
+    radarBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.radarOn = !this.radarOn;
+    });
     flareBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.flareTouch = true;
@@ -186,6 +195,7 @@ export class Controls {
   /** Forget view state (new flight, back to the menu). */
   resetView(): void {
     this.padlockLatched = false;
+    this.radarOn = true;
     this.missileQueued = false;
     this.gunTouch = false;
     this.flareTouch = false;
@@ -237,6 +247,9 @@ export class Controls {
       this.padLocked = pad.buttons[11]?.pressed ?? false;
       this.padGun = pad.buttons[0]?.pressed ?? false;
       this.padFlare = pad.buttons[3]?.pressed ?? false;
+      const radarDown = pad.buttons[2]?.pressed ?? false;
+      if (radarDown && !this.padRadarWas) this.radarOn = !this.radarOn;
+      this.padRadarWas = radarDown;
       const missileBtnDown = pad.buttons[1]?.pressed ?? false;
       if (missileBtnDown && !this.padMissileWas) this.missileQueued = true;
       this.padMissileWas = missileBtnDown;

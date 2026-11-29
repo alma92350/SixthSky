@@ -25,6 +25,13 @@ export interface HudFrame {
   ammo: number;
   missiles: number;
   flares: number;
+  /** A vague contact (suspected): an uncertainty circle at the estimate, radius in pixels; null otherwise. */
+  contact: (ScreenPoint & { radiusPx: number }) | null;
+  /** Sensor track on the enemy (FR-05). */
+  track: 'none' | 'suspected' | 'tracked' | 'weapons';
+  radarOn: boolean;
+  /** The enemy's radar is pointed at us. */
+  spiked: boolean;
   /** Missile seeker: 'none', 'tracking' (building a lock) or 'locked'. */
   seeker: 'none' | 'tracking' | 'locked';
   /** An enemy missile is in the air toward us. */
@@ -58,6 +65,9 @@ export class Hud {
   private readonly hp = byId('hud-hp');
   private readonly mwarn = byId('hud-mwarn');
   private readonly aimMark = byId('hud-aim');
+  private readonly contactMark = byId('hud-contact');
+  private readonly sensorLine = byId('hud-sensors');
+  private readonly spike = byId('hud-spike');
   private readonly arrow = byId('hud-arrow');
   private readonly vignette = byId('vignette');
   private readonly blackout = byId('blackout');
@@ -89,6 +99,15 @@ export class Hud {
     place(this.fpm, f.fpm);
     place(this.pipper, f.pipper);
     place(this.aimMark, f.aim);
+    if (f.contact) {
+      this.contactMark.hidden = false;
+      const r = Math.max(18, Math.min(220, f.contact.radiusPx));
+      this.contactMark.style.width = this.contactMark.style.height = `${2 * r}px`;
+      this.contactMark.style.transform = `translate(${f.contact.x - r}px, ${f.contact.y - r}px)`;
+    } else this.contactMark.hidden = true;
+    const trackText = { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[f.track];
+    this.sensorLine.textContent = `RDR ${f.radarOn ? 'ON' : 'OFF'} · ${trackText}`;
+    this.spike.hidden = !f.spiked;
     if (f.threatArrow) {
       this.arrow.hidden = false;
       this.arrow.style.transform = `translate(${f.threatArrow.x}px, ${f.threatArrow.y}px) rotate(${f.threatArrow.angle}rad)`;

@@ -10,6 +10,7 @@ import { hasLock, isAlive, makeFighter, type Command, type Fighter, type Pilot, 
 import { launchMissile, MISSILE, missilePos, missileVel, seekerSees, stepMissile, type Missile, type Side } from './missile';
 import { Rng } from './rng';
 import { decoyChance, FLARE, releaseFlare, stepFlare, type Flare } from './flare';
+import { radarWarning, updateTrack, type SensorInputs } from './sensors';
 
 export interface DuelSide {
   state: FlightState;
@@ -73,7 +74,15 @@ export function pilotContext(d: Duel, side: Side): PilotContext {
   return {
     incoming: live.filter((m) => m.target === side && m.guided).map((m) => ({ pos: missilePos(m), vel: missileVel(m) })),
     ownMissilesInFlight: live.filter((m) => m.owner === side).length,
+    spiked: radarWarning(sensorInputs(d, side)),
   };
+}
+
+/** What one side's sensors work with this step. */
+export function sensorInputs(d: Duel, side: Side): SensorInputs {
+  const me = d[side];
+  const enemy = d[other(side)];
+  return { me: me.state, mine: me.sensors, myRadarOn: me.radarOn, enemy: enemy.state, enemyProfile: enemy.sensors, enemyRadarOn: enemy.radarOn, enemyThrottle: enemy.throttle };
 }
 
 /** Fires one fighter's gun for a step: whole rounds at the gun's rate, each hit rolled on the RNG. */
@@ -146,6 +155,13 @@ export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): voi
   if (d.result) return;
   cmdA = limp(d.a, cmdA);
   cmdB = limp(d.b, cmdB);
+  if (cmdA.radar !== undefined) d.a.radarOn = cmdA.radar;
+  if (cmdB.radar !== undefined) d.b.radarOn = cmdB.radar;
+  d.a.throttle = cmdA.input.throttle;
+  d.b.throttle = cmdB.input.throttle;
+  // Sensors first: each side's track is built from the positions both pilots are acting on.
+  d.a.track = updateTrack(d.a.track, sensorInputs(d, 'a'), dt, d.rng);
+  d.b.track = updateTrack(d.b.track, sensorInputs(d, 'b'), dt, d.rng);
   // Both sides act on the same snapshot, then everything moves: neither side gets to react first.
   weapons(d, 'a', cmdA, dt);
   weapons(d, 'b', cmdB, dt);
