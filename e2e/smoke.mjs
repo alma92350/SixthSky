@@ -88,9 +88,43 @@ for (const [name, ctxOpts] of [
   await page.waitForTimeout(100);
   check((await ammoOf()) < before, `${name}: holding the trigger fires the gun (${before} -> ${await ammoOf()})`);
 
+  // Pause freezes the fight (the altitude readout stops changing); resume continues.
   await page.click('#pause');
+  check(await page.locator('#paused').isVisible(), `${name}: pause panel shows`);
+  // Altitude, speed and target range together: in level flight one of them alone can sit still.
+  const readout = async () => [await page.locator('#hud-alt').textContent(), await page.locator('#hud-speed').textContent(), await page.locator('#hud-box').getAttribute('data-dist')].join(' ');
+  const altA = await readout();
+  await page.waitForTimeout(600);
+  const altB = await readout();
+  check(altA === altB, `${name}: nothing moves while paused (${altA} / ${altB})`);
+  await page.click('#resume');
+  await page.waitForTimeout(1200);
+  const altC = await readout();
+  check(altC !== altB, `${name}: the fight continues after resume (${altB} -> ${altC})`);
+
+  await page.click('#pause');
+  await page.click('#quit');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
   check(saved?.stats?.flights === 1, `${name}: flight banked into the save`);
+
+  // Settings: changes apply and are saved (save v3).
+  await page.click('#open-settings');
+  await page.selectOption('select[name=assist]', 'manual');
+  if (name === 'phone') await page.selectOption('select[name=touchLayout]', 'mirrored');
+  await page.click('#close-settings');
+  const set = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
+  check(set?.version === 3 && set?.settings?.assist === 'manual', `${name}: settings are saved`);
+  if (name === 'phone') {
+    check(set?.settings?.touchLayout === 'mirrored', `${name}: left-handed layout saved`);
+    await page.click('#fly');
+    await page.waitForTimeout(300);
+    const stick = await page.locator('#stick').boundingBox();
+    const fire = await page.locator('#fire').boundingBox();
+    check(stick.x > 300 && fire.x < 300, `${name}: mirrored layout puts the stick right and FIRE left`);
+    await page.screenshot({ path: `${outDir}/${name}-mirrored.png` });
+    await page.click('#pause');
+    await page.click('#quit');
+  }
 
   // Duel loop: fly into the sea, see the result screen, go back to the menu; the loss is saved.
   if (name === 'desktop') {
@@ -106,7 +140,7 @@ for (const [name, ctxOpts] of [
     await page.click('#to-menu');
     check(await page.locator('#fly').isVisible(), `${name}: back to the menu from the result screen`);
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-    check(after?.stats?.duelsLost === 1 && after?.version === 2, `${name}: the lost duel is saved (save v2)`);
+    check(after?.stats?.duelsLost === 1 && after?.version === 3, `${name}: the lost duel is saved`);
   }
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();

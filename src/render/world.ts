@@ -57,6 +57,12 @@ export class World {
     this.scene.add(this.airframe);
   }
 
+  /** Graphics quality: caps the render resolution (low saves battery and heat on phones). */
+  setQuality(q: 'low' | 'medium' | 'high'): void {
+    const cap = q === 'low' ? 1 : q === 'medium' ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap));
+  }
+
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;

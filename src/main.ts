@@ -13,6 +13,7 @@ import { World } from './render/world';
 import { Hud, type PadlockStatus } from './ui/hud';
 import { Controls } from './ui/input';
 import { CockpitAudio } from './ui/audio';
+import { GyroInput } from './ui/gyro';
 import { canPromptInstall, isIOS, isStandalone, onInstallAvailabilityChange, promptInstall, watchInstallPrompt } from './ui/install';
 import { watchForUpdates } from './ui/updater';
 
@@ -29,6 +30,8 @@ const world = new World($<HTMLCanvasElement>('view'));
 const hud = new Hud();
 const padlockBtn = $('padlock');
 const audio = new CockpitAudio();
+const gyro = new GyroInput();
+let paused = false;
 let shakeTime = 0;
 const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'));
 
@@ -63,6 +66,12 @@ function applySettings(): void {
   controls.sensitivity = save.settings.sensitivity;
   hud.reducedMotion = save.settings.reducedMotion;
   controls.state.assist = save.settings.assist;
+  audio.setMuted(!save.settings.sound);
+  gyro.enabled = save.settings.gyro;
+  if (gyro.enabled) gyro.listen();
+  document.body.classList.toggle('layout-mirrored', save.settings.touchLayout === 'mirrored');
+  world.setQuality(save.settings.quality);
+  resize();
 }
 
 function resize(): void {
@@ -88,6 +97,7 @@ function bankFlight(outcome: 'won' | 'lost' | 'none'): void {
 function endFlight(): void {
   if (flying) bankFlight('none');
   flying = false;
+  setPaused(false);
   resultShownIn = -1;
   $('result').hidden = true;
   document.body.classList.remove('in-flight');
@@ -132,6 +142,8 @@ function startFlight(): void {
   world.setBogeyVisible(true);
   head = centeredHead();
   controls.resetView();
+  gyro.recenter(); // the grip at the start is "stick centred"
+  setPaused(false);
   flightSeconds = 0;
   flying = true;
   acc = 0;
@@ -184,8 +196,8 @@ function frame(now: number): void {
   last = now;
   let scoredHit = false;
   let tookHit = false;
-  if (flying) {
-    const input = controls.update(dt);
+  if (flying && !paused) {
+    const input = controls.update(dt, gyro.read());
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
     const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), cue };
@@ -212,7 +224,7 @@ function frame(now: number): void {
     flightSeconds += dt;
     if (duel.result && resultShownIn < 0) resultShownIn = 1.5; // let the fireball play first
   }
-  if (resultShownIn >= 0) {
+  if (resultShownIn >= 0 && !paused) {
     resultShownIn -= dt;
     if (resultShownIn < 0 && flying) showResult();
   }
@@ -235,7 +247,7 @@ function frame(now: number): void {
   const shakeAmp = save.settings.reducedMotion || !flying ? 0 : Math.max(0, g - 6) * 0.0012 + (flight.stalled ? 0.004 : 0);
   const shake = { yaw: shakeAmp * Math.sin(shakeTime * 37), pitch: shakeAmp * Math.sin(shakeTime * 53 + 1) };
   world.setHead(head, save.settings.reducedMotion ? 0 : Math.min(0.08, Math.max(0, g - 1) * 0.01), shake);
-  audio.update(g, isConscious(duel.a.body), flying);
+  audio.update(g, isConscious(duel.a.body), flying && !paused);
   const padlockStatus: PadlockStatus = !padlockOn ? 'off' : moved.padlockInLimits ? 'locked' : 'out';
   padlockBtn.classList.toggle('on', controls.padlockLatched);
 
@@ -267,9 +279,57 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+/** Freezes or resumes the fight. The simulation does not advance while paused. */
+function setPaused(p: boolean): void {
+  paused = p && flying;
+  $('paused').hidden = !paused;
+  last = performance.now();
+  acc = 0;
+}
+
+function openSettings(): void {
+  const form = $<HTMLFormElement>('settings-form');
+  const s = save.settings;
+  for (const [key, value] of Object.entries(s)) {
+    const el = form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement | null;
+    if (!el) continue;
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = Boolean(value);
+    else el.value = String(value);
+  }
+  $('gyro-note').hidden = true;
+  $('settings').hidden = false;
+}
+
+async function onSettingChange(el: HTMLInputElement | HTMLSelectElement): Promise<void> {
+  const s = save.settings as unknown as Record<string, unknown>;
+  const key = el.name;
+  if (!(key in s)) return;
+  if (el instanceof HTMLInputElement && el.type === 'checkbox') {
+    if (key === 'gyro' && el.checked) {
+      // iOS shows its motion-permission prompt only from a tap like this one.
+      const ok = await gyro.requestPermission();
+      if (!ok) {
+        el.checked = false;
+        $('gyro-note').hidden = false;
+        return;
+      }
+    }
+    s[key] = el.checked;
+  } else if (el instanceof HTMLInputElement && el.type === 'range') s[key] = Number(el.value);
+  else s[key] = el.value;
+  applySettings();
+  persist();
+}
+
 // Wiring
 $('fly').addEventListener('click', startFlight);
-$('pause').addEventListener('click', endFlight);
+$('pause').addEventListener('click', () => setPaused(true));
+$('resume').addEventListener('click', () => setPaused(false));
+$('quit').addEventListener('click', endFlight);
+$('open-settings').addEventListener('click', openSettings);
+$('pause-settings').addEventListener('click', openSettings);
+$('close-settings').addEventListener('click', () => ($('settings').hidden = true));
+$<HTMLFormElement>('settings-form').addEventListener('change', (e) => void onSettingChange(e.target as HTMLInputElement | HTMLSelectElement));
 $('again').addEventListener('click', startFlight);
 $('to-menu').addEventListener('click', endFlight);
 $('install').addEventListener('click', () => void promptInstall().then(renderMenu));
@@ -281,10 +341,17 @@ $<HTMLInputElement>('import-file').addEventListener('change', (e) => {
   (e.target as HTMLInputElement).value = '';
 });
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && flying) endFlight();
-  if (e.code === 'KeyM') audio.setMuted(!audio.muted); // sound on/off (not saved yet: needs the settings screen)
+  if (e.code === 'Escape') {
+    if (!$('settings').hidden) $('settings').hidden = true;
+    else if (flying) setPaused(!paused);
+  }
+  if (e.code === 'KeyM') {
+    save.settings.sound = !save.settings.sound;
+    applySettings();
+    persist();
+  }
   if (e.code === 'Enter' && !flying && $('result').hidden) startFlight();
-  // Flight assist level (FR-13) until the settings screen exists: 1 assisted, 2 standard, 3 manual.
+  // Flight assist level (FR-13) shortcut in flight: 1 assisted, 2 standard, 3 manual (also in Settings).
   const assist = ASSIST_KEYS[e.code];
   if (assist && flying) {
     save.settings.assist = assist;
@@ -294,9 +361,10 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
+  // Backgrounding the tab (notification shade, app switch) pauses the fight instead of ending it.
   if (document.visibilityState === 'hidden') {
-    if (flying) endFlight();
-    else persist();
+    if (flying) setPaused(true);
+    persist();
   }
 });
 window.addEventListener('pagehide', persist);
