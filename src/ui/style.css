@@ -88,6 +88,8 @@ body.in-flight #touch { display: block; }
 
 #pause { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 10px; display: none; font-size: 1.3rem; }
 body.in-flight #pause { display: block; }
+#vr { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 64px; display: none; font-weight: 700; }
+body.in-flight.xr-ok #vr { display: block; }
 #result { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: min(90vw, 340px); padding: 20px 24px; text-align: center; background: var(--panel); border: 1px solid #2f4357; border-radius: 14px; z-index: 5; }
 #result h2 { margin: 0 0 6px; letter-spacing: 0.2em; font-size: 1.6rem; }
 #result p { margin: 0 0 14px; opacity: 0.85; }
@@ -157,3 +159,6 @@ body.layout-mirrored .pad-btn.ord-btn { left: 190px; }
 #p2p .qr { display: block; margin: 0 auto 6px; width: min(70vw, 260px); image-rendering: pixelated; background: #fff; border-radius: 6px; }
 #p2p video { width: min(70vw, 260px); border-radius: 6px; }
 #p2p-status { margin-top: 8px; }
+
+.vr-only { display: none; }
+body.xr-ok .vr-only { display: block; }

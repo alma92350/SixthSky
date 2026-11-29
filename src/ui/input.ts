@@ -1,4 +1,5 @@
 import type { FlightInput } from '../flight/model';
+import type { XrControls } from './xrpad';
 
 /**
  * One input state fed by keyboard, touch (left-thumb stick + right-side throttle) and gamepads.
@@ -44,6 +45,8 @@ export class Controls {
   private aimMove = { yaw: 0, pitch: 0 };
   private mouseGun = false;
   private padFlying = false;
+  /** VR hand controllers this frame (set by main.ts while in VR; null otherwise). */
+  xr: XrControls | null = null;
 
   constructor(
     private readonly stickEl: HTMLElement,
@@ -161,12 +164,12 @@ export class Controls {
 
   /** True while the gun trigger is held. */
   get gun(): boolean {
-    return this.keys.has('KeyF') || this.gunTouch || this.padGun || this.mouseGun;
+    return this.keys.has('KeyF') || this.gunTouch || this.padGun || this.mouseGun || !!this.xr?.gun;
   }
 
   /** True while the flare button is held (releases are rate-limited by the simulation). */
   get flare(): boolean {
-    return this.keys.has('KeyC') || this.flareTouch || this.padFlare;
+    return this.keys.has('KeyC') || this.flareTouch || this.padFlare || !!this.xr?.flare;
   }
 
   /** A new drone order, once per press (null when none). */
@@ -224,7 +227,7 @@ export class Controls {
   get manualActive(): boolean {
     const k = this.keys;
     const keyFlying = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some((c) => k.has(c));
-    return keyFlying || this.stick.active || this.padFlying;
+    return keyFlying || this.stick.active || this.padFlying || (!!this.xr && (this.xr.pitch !== 0 || this.xr.roll !== 0));
   }
 
   /** Free-look movement accumulated since the last call (rad); resets the accumulator. */
@@ -312,6 +315,19 @@ export class Controls {
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
       if (rt || lt) this.state.throttle = Math.max(0, Math.min(1, this.state.throttle + (rt - lt) * dt * 0.6));
+    }
+
+    const xr = this.xr;
+    if (xr) {
+      if (xr.pitch || xr.roll) {
+        pitch = xr.pitch;
+        roll = xr.roll;
+      }
+      if (xr.throttleRate) this.state.throttle = Math.max(0, Math.min(1, this.state.throttle + xr.throttleRate * dt * 0.5));
+      if (xr.missile) this.missileQueued = true;
+      if (xr.radarMissile) this.mrmQueued = true;
+      if (xr.radarToggle) this.radarOn = !this.radarOn;
+      if (xr.weaponsToggle) this.weaponsToggleQueued = true;
     }
 
     if (thrDelta) this.state.throttle = Math.max(0, Math.min(1, this.state.throttle + thrDelta * dt * 0.5));

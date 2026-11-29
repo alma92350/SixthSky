@@ -19,6 +19,8 @@ import { situationPicture, type SituationItem } from './ui/situation';
 import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './sim/sensors';
 import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
+import { XrView, type XrHudInfo } from './render/xr';
+import { nextDroneOrder, XrPadReader, type XrControls } from './ui/xrpad';
 import { Hud, type PadlockStatus } from './ui/hud';
 import { Controls } from './ui/input';
 import { CockpitAudio } from './ui/audio';
@@ -37,6 +39,12 @@ let save: SaveData = saves.load();
 
 const world = new World($<HTMLCanvasElement>('view'), save.settings.quality !== 'low');
 const governor = new FrameGovernor();
+// VR mode (FR-16): the headset session, its controllers, and what the VR helmet display shows after a fight.
+const xr = new XrView(world);
+const xrPads = new XrPadReader();
+let xrNow: XrControls | null = null;
+let xrResult: XrHudInfo['result'] = null;
+let lastSeeker: 'none' | 'tracking' | 'locked' = 'none';
 const hud = new Hud();
 const padlockBtn = $('padlock');
 const audio = new CockpitAudio();
@@ -115,6 +123,7 @@ function applySettings(): void {
 }
 
 function resize(): void {
+  if (xr.presenting) return; // the headset sets its own size
   world.resize(window.innerWidth, window.innerHeight);
 }
 
@@ -144,6 +153,7 @@ function endFlight(): void {
   mode = 'ai';
   setPaused(false);
   resultShownIn = -1;
+  xrResult = null;
   $('result').hidden = true;
   document.body.classList.remove('in-flight');
   renderMenu();
@@ -176,6 +186,7 @@ function showResult(): void {
   $('result-detail').textContent = `${detail} Record: ${save.stats.duelsWon} won, ${save.stats.duelsLost} lost.`;
   $('result').className = won ? 'win' : 'loss';
   $('again').hidden = mode !== 'ai'; // a rematch with a friend needs new codes
+  xrResult = { title, win: won, hint: mode === 'ai' ? 'A: FLY AGAIN    B: LEAVE VR' : 'B: LEAVE VR' };
   $('result').hidden = false;
 }
 
@@ -190,6 +201,7 @@ function startFlight(m: Mode = 'ai'): void {
   netClock = 0;
   ai = new Bot(seed, BOT_SKILLS[save.settings.difficulty]);
   resultShownIn = -1;
+  xrResult = null;
   $('result').hidden = true;
   world.setBogeyVisible(true);
   head = centeredHead();
@@ -251,13 +263,24 @@ let lastFrameMs = 0;
 
 function frame(now: number): void {
   lastFrameMs = now - last;
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   let scoredHit = false;
   let tookHit = false;
+  // VR controllers: read once a frame. Between fights, A flies again (against the AI) and B leaves VR.
+  const pads = xr.presenting ? xr.pads() : null;
+  xrNow = pads ? xrPads.read(pads.left, pads.right) : null;
+  controls.xr = flying ? xrNow : null;
+  if (xrNow && !flying) {
+    if (xrNow.confirm && (mode === 'ai' || !xrResult)) startFlight('ai');
+    else if (xrNow.back) {
+      endFlight();
+      xr.exit();
+    }
+  }
   // Against the bot, pause freezes the fight; with a friend the shared fight goes on.
   if (flying && (!paused || mode !== 'ai')) {
-    const scale = governor.sample(lastFrameMs);
+    const scale = xr.presenting ? null : governor.sample(lastFrameMs); // VR: the headset paces frames, foveation saves fill
     if (scale !== null) {
       world.setRenderScale(scale);
       resize();
@@ -265,7 +288,7 @@ function frame(now: number): void {
     const input = controls.update(dt, gyro.read());
     // Mouse aim: the mouse moves a world-fixed aim point and the jet flies its nose there (keys override).
     const move = controls.takeAim();
-    if (save.settings.mouseAim) {
+    if (save.settings.mouseAim && !xr.presenting) {
       aimAz += move.yaw;
       aimEl = Math.max(-1.45, Math.min(1.45, aimEl + move.pitch));
       const aimDir = aimDirOf();
@@ -274,8 +297,9 @@ function frame(now: number): void {
       if (!controls.manualActive) Object.assign(input, steerNose(duel[my].state, duel[my].airframe, aimDir, losRate, input.assist ?? 'assisted'));
     }
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
-    const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel[my].state, head) : undefined;
-    const order = controls.takeDroneOrder();
+    // In VR the seeker follows where the player's own head points.
+    const cue = xr.presenting ? world.viewDirection() : Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel[my].state, head) : undefined;
+    const order = controls.takeDroneOrder() ?? (xrNow?.nextOrder ? nextDroneOrder(duel.orders[my].order) : null);
     const toggle = controls.takeWeaponsToggle();
     const player: Command = {
       input,
@@ -362,14 +386,15 @@ function frame(now: number): void {
   const known = duel[op].health > 0 && (level === 'tracked' || level === 'weapons');
   const toBogey = padlockOn && known ? anglesToward(directionInBody(flight, world.directionTo(duel[my].track.pos))) : null;
   const moved = updateHead(head, { padlock: toBogey, look: controls.takeLook(), looking: controls.looking }, dt);
-  head = moved.head;
+  // In VR the headset is the head: the head group stays centred and the headset pose turns the camera.
+  head = xr.presenting ? centeredHead() : moved.head;
   // Under G the head is pushed down; hard manoeuvres and buffet near the stall shake it a little
   // (smooth, deterministic wobble; switched off with reduced motion).
   const g = flight.gLoad;
   shakeTime += dt;
-  const shakeAmp = save.settings.reducedMotion || !flying ? 0 : Math.max(0, g - 6) * 0.0012 + (flight.stalled ? 0.004 : 0);
+  const shakeAmp = save.settings.reducedMotion || !flying || xr.presenting ? 0 : Math.max(0, g - 6) * 0.0012 + (flight.stalled ? 0.004 : 0);
   const shake = { yaw: shakeAmp * Math.sin(shakeTime * 37), pitch: shakeAmp * Math.sin(shakeTime * 53 + 1) };
-  world.setHead(head, save.settings.reducedMotion ? 0 : Math.min(0.08, Math.max(0, g - 1) * 0.01), shake);
+  world.setHead(head, save.settings.reducedMotion || xr.presenting ? 0 : Math.min(0.08, Math.max(0, g - 1) * 0.01), shake);
   audio.update(g, isConscious(duel[my].body), flying && !paused);
   const padlockStatus: PadlockStatus = !padlockOn ? 'off' : !known || !moved.padlockInLimits ? 'out' : 'locked';
   padlockBtn.classList.toggle('on', controls.padlockLatched);
@@ -456,9 +481,73 @@ function frame(now: number): void {
     },
     dt,
   );
+  if (xr.presenting) updateXrHud(flight, level, inGunRange, scoredHit, tookHit, dt);
   world.render();
-  requestAnimationFrame(frame);
 }
+
+/** The VR helmet display, target marker, controller buzz and vision fade (VR mode). */
+function updateXrHud(flight: FlightState, level: ReturnType<typeof trackLevel>, inGunRange: boolean, scoredHit: boolean, tookHit: boolean, dt: number): void {
+  const me = duel[my];
+  const ctx = pilotContext(duel, my);
+  const alive = duel[op].health > 0;
+  const range = Math.hypot(me.track.pos.x - flight.x, me.track.pos.y - flight.y, me.track.pos.z - flight.z);
+  const seeker = hasLock(me) ? 'locked' : me.lockTime > 0 ? 'tracking' : 'none';
+  if (seeker === 'locked' && lastSeeker !== 'locked') xr.pulse('right', 0.3, 40);
+  lastSeeker = seeker;
+  if (scoredHit) xr.pulse('right', 0.6, 60);
+  if (tookHit) {
+    xr.pulse('left', 1, 150);
+    xr.pulse('right', 1, 150);
+  }
+  const vis = visionOf(me.body);
+  const shown = level !== 'none' && alive;
+  xr.update(
+    {
+      speedKt: flight.speed * 1.94384,
+      altFt: flight.y * 3.28084,
+      g: flight.gLoad,
+      alphaDeg: (flight.alpha * 180) / Math.PI,
+      throttle: controls.state.throttle,
+      gun: me.ammo,
+      msl: me.missiles,
+      mrm: me.radarMissiles,
+      cm: me.flares + me.chaff,
+      radarOn: me.radarOn,
+      track: { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[shown ? level : 'none'],
+      rangeKm: shown ? range / 1000 : null,
+      seeker,
+      mrmInRange: alive && me.radarOn && level === 'weapons' && me.radarMissiles > 0 && range <= MRM.maxRange,
+      alert: !flying ? null : ctx.incoming.length > 0 ? 'MISSILE' : flight.stalled ? 'STALL' : vis.warning ? 'G-LOC RISK' : ctx.spiked ? 'SPIKE' : null,
+      hit: scoredHit,
+      result: flying ? null : xrResult ?? { title: 'SIXTH SKY', win: true, hint: 'A: DUEL    B: LEAVE VR' },
+      marker: shown ? { dir: world.directionTo(me.track.pos), level, spreadRad: trackErrorRadius(me.track, range) / Math.max(range, 1) } : null,
+      pipper: inGunRange && flying ? pipperDirection(flight, duel[op].state) : null,
+      vision: save.settings.reducedMotion ? { grey: vis.grey * 0.5, black: vis.black, red: vis.red * 0.5 } : { grey: vis.grey, black: vis.black, red: vis.red },
+    },
+    dt,
+  );
+}
+
+/** Puts the player in the headset (from a click, as browsers require); starts a duel against the AI unless one is on. */
+async function enterVr(): Promise<void> {
+  if (!(await xr.enter(save.settings.quality === 'low'))) {
+    alert('VR could not start on this device.');
+    return;
+  }
+  if (!flying) startFlight('ai');
+}
+xr.onEnd = () => {
+  if (flying && mode === 'ai') setPaused(true);
+  resize();
+};
+xr.onVisible = (visible) => {
+  // The headset's system menu hides the game: the fight against the AI waits (a friend's fight goes on).
+  if (flying && mode === 'ai') setPaused(!visible);
+};
+void XrView.supported().then((ok) => {
+  $('fly-vr').hidden = !ok;
+  document.body.classList.toggle('xr-ok', ok);
+});
 
 /** Freezes or resumes the fight. The simulation does not advance while paused. */
 function setPaused(p: boolean): void {
@@ -505,6 +594,8 @@ async function onSettingChange(el: HTMLInputElement | HTMLSelectElement): Promis
 
 // Wiring
 $('fly').addEventListener('click', () => startFlight('ai'));
+$('fly-vr').addEventListener('click', () => void enterVr());
+$('vr').addEventListener('click', () => void enterVr());
 $('pause').addEventListener('click', () => setPaused(true));
 $('resume').addEventListener('click', () => setPaused(false));
 $('quit').addEventListener('click', endFlight);
@@ -733,9 +824,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 // Read-only numbers for e2e/perf-probe.mjs (no network, nothing leaves the device).
-(window as unknown as { __sixthskyStats?: () => unknown }).__sixthskyStats = () => ({ ...world.stats(), frameMs: lastFrameMs });
+(window as unknown as { __sixthskyStats?: () => unknown }).__sixthskyStats = () => ({ ...world.stats(), frameMs: lastFrameMs, vr: xr.presenting, flying, ammo: duel[my].ammo, throttle: controls.state.throttle, roll: controls.state.roll, radarOn: duel[my].radarOn });
 
 applySettings();
 resize();
 renderMenu();
-requestAnimationFrame(frame);
+// The renderer's loop (not requestAnimationFrame) keeps running inside a VR session.
+world.renderer.setAnimationLoop(frame);

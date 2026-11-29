@@ -3,6 +3,17 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.7.0 — 2026-11-29
+
+VR mode (early, FR-16): fly the Duel in a VR headset, from the headset's browser (Meta Quest Browser).
+
+- **Duel in VR** on the menu (shown only when the browser has a headset), and a **VR** button in flight to move the current fight (including a friend's duel) into the headset.
+- **You sit in the Warden's cockpit** and look around with your own head; the IR missile seeker follows where you look. Look down for the large display.
+- **Controllers:** right hand flies (thumbstick), fires the gun (trigger), launches missiles (A: IR, B: radar) and drops countermeasures (grip); left hand sets the throttle (thumbstick), drops countermeasures (trigger), switches the radar (X), steps through drone orders (Y) and toggles drone weapons free/hold (thumbstick click). Short buzzes for a lock, a hit you score and a hit you take.
+- **VR helmet display:** speed, altitude, G, angle of attack, throttle, radar and track, alerts, seeker, stores; a target symbol out in the sky (dashed ring when vague, box when tracked, red diamond when locked) and the gun pipper; grey-out and blackout darken the view.
+- **Comfort:** seated, no head shake or G head-sag in VR; the fight against the AI pauses when the headset's menu is opened or VR ends. After a fight: A flies again, B leaves VR.
+- Tested with Meta's WebXR emulator in Chrome; not yet tried on a real Quest.
+
 ## 0.6.0 — 2026-11-29
 
 Stage 1c, part 4: the Warden's cockpit.
