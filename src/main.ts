@@ -269,7 +269,7 @@ function frame(now: number): void {
   let tookHit = false;
   // VR controllers: read once a frame. Between fights, A flies again (against the AI) and B leaves VR.
   const pads = xr.presenting ? xr.pads() : null;
-  xrNow = pads ? xrPads.read(pads.left, pads.right) : null;
+  xrNow = pads ? xrPads.read(pads.left, pads.right, dt) : null;
   controls.xr = flying ? xrNow : null;
   if (xrNow && !flying) {
     if (xrNow.confirm && (mode === 'ai' || !xrResult)) startFlight('ai');

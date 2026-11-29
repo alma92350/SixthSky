@@ -3,6 +3,12 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.9.0 — 2026-11-29
+
+VR: the radar on the right hand too.
+
+- **Hold B (half a second) to switch the radar on or off.** A short tap of B still launches a radar missile, now when you let go of the button. With grab-the-stick, the whole fight is flown with the right hand. Left X still switches the radar.
+
 ## 0.8.0 — 2026-11-29
 
 VR: grab the stick (your idea, after the first Quest 2 test: smooth, readable, no motion sickness).

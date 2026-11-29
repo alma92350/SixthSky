@@ -4,7 +4,8 @@
  * layout every headset browser uses), so it is tested without a headset.
  *
  * Right hand (the stick):
- *   thumbstick = pitch and roll, trigger = gun, A = IR missile, B = radar missile, thumbstick click (hold) =
+ *   thumbstick = pitch and roll, trigger = gun, A = IR missile, B tap = radar missile (on release),
+ *   B long press = radar on/off (owner request: one-handed play), thumbstick click (hold) =
  *   flares and chaff.
  *   Grab the stick: hold the grip and tilt the controller to fly (a real stick: top forward pushes, top
  *   right rolls right; the angle at the moment you grab is centre, letting go centres it). While grabbing,
@@ -36,8 +37,8 @@ export interface XrControls {
   gun: boolean;
   flare: boolean;
   missile: boolean; // once per press
-  radarMissile: boolean; // once per press
-  radarToggle: boolean; // once per press
+  radarMissile: boolean; // once per tap of B (when B is released before a long press)
+  radarToggle: boolean; // once per press of left X, or once per long press of right B
   nextOrder: boolean; // once per press
   prevOrder: boolean; // once per flick
   weaponsToggle: boolean; // once per press
@@ -61,6 +62,8 @@ const STICK_Y = 3;
 const DEADZONE = 0.15;
 /** Grabbed stick: tilt (rad) for full deflection, and the small wobble ignored around centre. */
 export const GRAB = { fullTilt: (25 * Math.PI) / 180, deadzone: 0.06 };
+/** Holding B this long (s) switches the radar instead of launching a radar missile. */
+export const LONG_PRESS_S = 0.5;
 const FLICK_ON = 0.7;
 const FLICK_OFF = 0.3;
 
@@ -105,9 +108,12 @@ export function grabDeflection(atGrab: Quat, now: Quat): { pitch: number; roll: 
 export class XrPadReader {
   private was = new Set<string>();
   private grabAt: Quat | null = null;
+  private bHeld = 0; // s that right B has been held (0 when up)
+  private bLongDone = false;
   private flick = 0; // -1 / +1 while the thumbstick is held over to a side, 0 once back near centre
 
-  read(left: PadSnapshot | null, right: PadSnapshot | null): XrControls {
+  /** `dt` (s) since the last read times the long press on B. */
+  read(left: PadSnapshot | null, right: PadSnapshot | null, dt = 0): XrControls {
     const now = new Set<string>();
     const press = (key: string, held: boolean): boolean => {
       if (held) now.add(key);
@@ -132,6 +138,18 @@ export class XrPadReader {
       prevFlick = rx < 0;
     } else if (Math.abs(rx) < FLICK_OFF) this.flick = 0;
 
+    // Right B: a tap launches a radar missile when released; held for LONG_PRESS_S it switches the radar.
+    let bTap = false;
+    let bLong = false;
+    if (down(right, B_Y)) {
+      this.bHeld += Math.max(dt, 1e-6);
+      if (!this.bLongDone && this.bHeld >= LONG_PRESS_S) bLong = this.bLongDone = true;
+    } else {
+      bTap = this.bHeld > 0 && !this.bLongDone;
+      this.bHeld = 0;
+      this.bLongDone = false;
+    }
+
     const out: XrControls = {
       pitch: grabbing ? tilt.pitch : axis(right, STICK_Y), // thumbstick: pull back (toward you, +y) = nose up
       roll: grabbing ? tilt.roll : axis(right, STICK_X),
@@ -140,8 +158,8 @@ export class XrPadReader {
       gun: down(right, TRIGGER),
       flare: down(left, TRIGGER) || down(right, STICK_CLICK),
       missile: press('rA', down(right, A_X)),
-      radarMissile: press('rB', down(right, B_Y)),
-      radarToggle: press('lX', down(left, A_X)),
+      radarMissile: bTap,
+      radarToggle: press('lX', down(left, A_X)) || bLong,
       nextOrder: press('lY', down(left, B_Y)) || nextFlick,
       prevOrder: prevFlick,
       weaponsToggle: press('lStick', down(left, STICK_CLICK)),

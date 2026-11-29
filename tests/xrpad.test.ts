@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grabDeflection, GRAB, nextDroneOrder, prevDroneOrder, XrPadReader, type PadSnapshot, type Quat } from '../src/ui/xrpad';
+import { grabDeflection, GRAB, LONG_PRESS_S, nextDroneOrder, prevDroneOrder, XrPadReader, type PadSnapshot, type Quat } from '../src/ui/xrpad';
 
 /** An xr-standard controller: buttons 0 trigger, 1 grip, 3 stick click, 4 A/X, 5 B/Y; axes 2-3 thumbstick. */
 const pad = (o: { stick?: [number, number]; pressed?: number[]; q?: Quat } = {}): PadSnapshot => ({
@@ -36,12 +36,24 @@ describe('VR controllers', () => {
 
   it('buttons fire once per press, not every frame they are held', () => {
     const rd = new XrPadReader();
-    const first = rd.read(pad({ pressed: [4, 5] }), pad({ pressed: [4, 5] }));
-    expect(first).toMatchObject({ missile: true, radarMissile: true, confirm: true, back: true, radarToggle: true, nextOrder: true });
-    const held = rd.read(pad({ pressed: [4, 5] }), pad({ pressed: [4, 5] }));
-    expect(held).toMatchObject({ missile: false, radarMissile: false, radarToggle: false, nextOrder: false });
+    const first = rd.read(pad({ pressed: [4, 5] }), pad({ pressed: [4] }));
+    expect(first).toMatchObject({ missile: true, confirm: true, radarToggle: true, nextOrder: true });
+    const held = rd.read(pad({ pressed: [4, 5] }), pad({ pressed: [4] }));
+    expect(held).toMatchObject({ missile: false, radarToggle: false, nextOrder: false });
     rd.read(pad(), pad());
     expect(rd.read(pad(), pad({ pressed: [4] })).missile).toBe(true);
+  });
+
+  it('B: a tap launches a radar missile on release, a long press switches the radar instead', () => {
+    const rd = new XrPadReader();
+    const dt = 1 / 72;
+    expect(rd.read(null, pad({ pressed: [5] }), dt)).toMatchObject({ radarMissile: false, radarToggle: false });
+    expect(rd.read(null, pad(), dt)).toMatchObject({ radarMissile: true, back: true, radarToggle: false });
+    // Hold past the long press: the radar switches once, at the threshold, and no missile on release.
+    const toggles: boolean[] = [];
+    for (let t = 0; t < LONG_PRESS_S + 0.3; t += dt) toggles.push(rd.read(null, pad({ pressed: [5] }), dt).radarToggle);
+    expect(toggles.filter(Boolean)).toHaveLength(1);
+    expect(rd.read(null, pad(), dt)).toMatchObject({ radarMissile: false, radarToggle: false, back: false });
   });
 
   it('works with one controller missing', () => {
