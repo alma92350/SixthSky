@@ -9,6 +9,7 @@ export const AIRCRAFT = {
   monolith: { name: 'Monolith', role: 'Heavy two-seat "mothership": big missile load, weak in a turning fight' },
   ronin: { name: 'Ronin', role: 'Agile "knife fighter" with thrust vectoring' },
   harrow: { name: 'Harrow', role: '"Brawler": heavy jamming, forces the merge' },
+  wisp: { name: 'Wisp', role: 'Loyal-wingman drone: flies your orders, shares what it sees' },
 } as const;
 
 export type AircraftId = keyof typeof AIRCRAFT;
@@ -16,3 +17,4 @@ export type AircraftId = keyof typeof AIRCRAFT;
 /** The Duel: the player flies the Warden against an AI-flown Ronin. */
 export const PLAYER_JET = AIRCRAFT.warden.name;
 export const ENEMY_JET = AIRCRAFT.ronin.name;
+export const DRONE_NAME = AIRCRAFT.wisp.name;

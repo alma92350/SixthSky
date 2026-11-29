@@ -75,8 +75,8 @@ export interface Missile {
   gvx: number;
   gvy: number;
   gvz: number;
-  owner: Side;
-  target: Side;
+  owner: Side; // the team that fired it
+  target: string; // the aircraft it was fired at: 'a', 'b' or a drone id
   x: number;
   y: number;
   z: number;
@@ -106,7 +106,7 @@ export function seekerSees(shooter: FlightState, target: FlightState, cue?: V3):
   return angleBetween(cue ?? nose, dir) < MISSILE.lockCone;
 }
 
-export function launchMissile(id: number, owner: Side, target: Side, shooter: FlightState, kind: MissileKind = 'ir', aim?: { pos: V3; vel: V3 }): Missile {
+export function launchMissile(id: number, owner: Side, target: string, shooter: FlightState, kind: MissileKind = 'ir', aim?: { pos: V3; vel: V3 }): Missile {
   const nose = noseOf(shooter);
   const v = add(velocityOf(shooter), scale(nose, (kind === 'ir' ? MISSILE : MRM).launchKick));
   // Start a little ahead and below the jet so it clears the airframe.

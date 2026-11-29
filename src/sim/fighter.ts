@@ -24,7 +24,9 @@ export interface Fighter {
   body: PilotBody; // the pilot under G: strain, fatigue, G-LOC
   sensors: SensorProfile; // radar signature and sensor ranges (FR-05)
   radarOn: boolean;
-  track: Track; // what this jet knows about the enemy
+  track: Track; // what this jet knows about its current target
+  targetId: string; // its current target: 'a', 'b', or a drone id such as 'a1'
+  tracks: Record<string, Track>; // tracks on every enemy aircraft it knows of (the bot chooses its target from these)
   throttle: number; // last throttle, for the heat it shows to infrared sensors
 }
 
@@ -47,6 +49,8 @@ export function makeFighter(state: FlightState, airframe: Airframe, sensors: Sen
     sensors,
     radarOn: true,
     track: emptyTrack(),
+    targetId: '',
+    tracks: {},
     throttle: 0.6,
   };
 }
@@ -62,8 +66,13 @@ export interface Command {
   dropFlare?: boolean; // release countermeasures: a flare and a chaff bundle (rate-limited)
   fireRadarMissile?: boolean; // launch one radar missile (needs radar on and a weapons-quality track)
   radar?: boolean; // radar on (true) or off (false); absent = leave as it is
+  droneOrder?: DroneOrder; // a new order for this pilot's drone wingmen
+  droneWeaponsFree?: boolean; // rules of engagement for the drones
   cue?: V3; // where the helmet points the missile seeker (world unit vector); defaults to the nose
 }
+
+/** Orders for drone wingmen (FR-07). */
+export type DroneOrder = 'attack' | 'screen' | 'scout' | 'decoy' | 'rejoin';
 
 /** What a pilot knows about the fight beyond the two jets. */
 export interface PilotContext {

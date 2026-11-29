@@ -98,6 +98,16 @@ for (const [name, ctxOpts] of [
   check((await mrmOf()) === mrmBefore - 1, `${name}: radar missile launches with a weapons-quality track (${mrmBefore} -> ${await mrmOf()})`);
   if (name === 'phone') await page.screenshot({ path: `${outDir}/${name}-buttons.png` });
 
+  // Drone orders: key 6 (desktop) or ORD -> SCOUT (phone) changes the wingmen line.
+  check((await page.locator('#hud-wingmen').textContent()).includes('×2'), `${name}: two drone wingmen fly with you`);
+  if (name === 'desktop') await page.keyboard.press('Digit6');
+  else {
+    await page.tap('#orders');
+    await page.tap('#order-bar [data-order=scout]');
+  }
+  await page.waitForTimeout(200);
+  check((await page.locator('#hud-wingmen').textContent()).includes('SCOUT'), `${name}: drones take the scout order`);
+
   // Flares: holding C (desktop) or FLR (phone) releases them, rate-limited.
   const flaresOf = async () => Number((await page.locator('#hud-weapons').textContent()).match(/FLR (\d+)/)[1]);
   const flaresBefore = await flaresOf();

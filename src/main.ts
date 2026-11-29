@@ -7,7 +7,7 @@ import { isConscious, visionOf } from './flight/pilot';
 import { WARDEN, initialState, RONIN, makeState, pathAttitude, step, type FlightState } from './flight/model';
 import { Bot, BOT_SKILLS, steerNose } from './sim/bot';
 import { ENEMY_JET } from './content/aircraft';
-import { createDuel, pilotContext, stepDuel, type Duel } from './sim/duel';
+import { createDuel, entity, pilotContext, stepDuel, type Duel } from './sim/duel';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
 import { MRM } from './sim/missile';
@@ -58,7 +58,7 @@ let resultShownIn = -1; // s until the result screen appears after a kill (-1: n
 
 function newDuel(seed: number): Duel {
   const start = initialState();
-  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS));
+  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), { dronesA: 2 });
 }
 
 /** Puts the enemy 20 km ahead, coming head-on: far enough that the fight starts with finding him (FR-05). */
@@ -237,15 +237,30 @@ function frame(now: number): void {
     }
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
-    const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), fireRadarMissile: controls.takeRadarMissile(), dropFlare: controls.flare, radar: controls.radarOn, cue };
+    const order = controls.takeDroneOrder();
+    const toggle = controls.takeWeaponsToggle();
+    const player: Command = {
+      input,
+      fire: controls.gun,
+      fireMissile: controls.takeMissile(),
+      fireRadarMissile: controls.takeRadarMissile(),
+      dropFlare: controls.flare,
+      radar: controls.radarOn,
+      cue,
+      droneOrder: order ?? undefined,
+      droneWeaponsFree: toggle ? !duel.orders.a.weaponsFree : undefined,
+    };
     acc += dt;
     while (acc >= STEP) {
-      const bot = ai.decide(duel.b, duel.a, STEP, pilotContext(duel, 'b'));
+      // The bot fights whichever of our aircraft it has chosen (the Warden or a drone).
+      const bot = ai.decide(duel.b, entity(duel, duel.b.targetId) ?? duel.a, STEP, pilotContext(duel, 'b'));
       stepDuel(duel, player, bot, STEP);
       // After the kill the fight is frozen; a surviving player keeps flying until the result screen.
       if (duel.result && isAlive(duel.a)) duel.a.state = step(duel.a.state, input, STEP, duel.a.airframe);
       player.fireMissile = false; // one launch per press
       player.fireRadarMissile = false;
+      player.droneOrder = undefined;
+      player.droneWeaponsFree = undefined;
       for (const e of duel.events) {
         if (e.type === 'gun-hit' || e.type === 'missile-hit') {
           if (e.by === 'a') scoredHit = true;
@@ -272,6 +287,7 @@ function frame(now: number): void {
   world.setBogey(duel.b.state);
   world.setMissiles(duel.missiles);
   world.setFlares(duel.flares);
+  world.setDrones(duel.drones.map((dr) => (entity(duel, dr.id) ? dr.f.state : null)));
   world.tickEffects(dt);
 
   // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
@@ -333,6 +349,14 @@ function frame(now: number): void {
       track: duel.b.health > 0 ? level : 'none',
       radarOn: duel.a.radarOn,
       spiked: flying && !!pilotContext(duel, 'a').spiked,
+      drones: flying
+        ? {
+            marks: duel.drones.map((dr) => (entity(duel, dr.id) ? world.pointOnScreen(dr.f.state, w, h) : null)),
+            alive: duel.drones.filter((dr) => entity(duel, dr.id)).length,
+            order: duel.orders.a.order,
+            weaponsFree: duel.orders.a.weaponsFree,
+          }
+        : null,
     },
     dt,
   );
@@ -392,6 +416,18 @@ $('open-settings').addEventListener('click', openSettings);
 $('pause-settings').addEventListener('click', openSettings);
 $('close-settings').addEventListener('click', () => ($('settings').hidden = true));
 $<HTMLFormElement>('settings-form').addEventListener('change', (e) => void onSettingChange(e.target as HTMLInputElement | HTMLSelectElement));
+// Touch order bar (FR-07): ORD opens it, a tap gives the order and closes it.
+$('orders').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  $('order-bar').hidden = !$('order-bar').hidden;
+});
+$('order-bar').addEventListener('pointerdown', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-order]');
+  if (!b) return;
+  e.preventDefault();
+  controls.queueOrder(b.dataset.order as 'attack');
+  $('order-bar').hidden = true;
+});
 $('again').addEventListener('click', startFlight);
 $('to-menu').addEventListener('click', endFlight);
 $('install').addEventListener('click', () => void promptInstall().then(renderMenu));

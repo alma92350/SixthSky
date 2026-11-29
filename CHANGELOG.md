@@ -3,6 +3,15 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.4.0 — 2026-11-29
+
+Stage 1c, part 2: drone wingmen (FR-07).
+
+- **Two Wisp drones** fly with your Warden. Orders: **4** attack (your target), **5** screen (stay between you and the threat; engage if it comes within 8 km), **6** scout (fly ahead with radar on), **7** decoy (fly at the enemy, loud and visible), **8** rejoin (formation), **9** weapons free / hold. Touch: the **ORD** button opens an order bar. Gamepad: D-pad up attack, down rejoin, left screen, right scout, Select weapons.
+- **Datalink**: what a drone sees appears in your helmet. A scout with its radar on can give you a track while yours stays off (`RDR OFF · TRK`).
+- **The Ronin picks its target** among you and your drones: a decoy can draw it away; drones can be shot down without ending the fight.
+- HUD: wingmen line (`WISP ×2 · SCREEN · WPN FREE`) and a green diamond on each drone.
+
 ## 0.3.0 — 2026-11-29
 
 Stage 1c, part 1: fighting beyond visual range.
