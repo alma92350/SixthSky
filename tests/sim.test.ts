@@ -3,6 +3,7 @@ import { Bot, BOT_ROOKIE, BOT_SKILLS, chooseMode, steerNose } from '../src/sim/b
 import { createDuel, DUEL_STARTS, fireGun, pilotContext, runDuel, stepDuel, straightFlier } from '../src/sim/duel';
 import { hasLock, makeFighter, type Pilot } from '../src/sim/fighter';
 import { launchMissile, MISSILE, seekerSees, stepMissile } from '../src/sim/missile';
+import { decoyChance, FLARE } from '../src/sim/flare';
 import { GUN, gunSolution, hitChance } from '../src/sim/gun';
 import { Rng } from '../src/sim/rng';
 
@@ -289,5 +290,54 @@ describe('duel difficulty', () => {
       if (bot.memory.mode !== 'recover') maxG = Math.max(maxG, d.a.state.gLoad);
     }
     expect(maxG).toBeLessThan(6);
+  });
+});
+
+describe('flares', () => {
+  const shooter: Pilot = { decide: (self) => ({ input: { pitch: 0, roll: 0, throttle: 0.8, assist: 'assisted' }, fire: false, fireMissile: hasLock(self) }) };
+  const target = (flares: boolean): Pilot => ({
+    decide: (_s, _e, _dt, ctx) => ({ input: { pitch: 0, roll: 0, throttle: 0.7, assist: 'assisted' }, fire: false, dropFlare: flares && (ctx?.incoming.length ?? 0) > 0 }),
+  });
+  const shot = (seed: number, flares: boolean) =>
+    runDuel({ seed, maxTime: 20, a: { state: makeState({ z: 2000, speed: 260 }), airframe: F47_GAME, pilot: shooter, missiles: 1 }, b: { state: makeState({ speed: 230 }), airframe: F47_GAME, pilot: target(flares) } });
+
+  it('release one at a time, cost one each, and burn out', () => {
+    const d = createDuel(1, makeFighter(makeState(), F47_GAME), makeFighter(makeState({ z: -5000 }), F47_GAME));
+    const fly = { pitch: 0, roll: 0, throttle: 0.7, assist: 'assisted' as const };
+    for (let i = 0; i < 6; i++) stepDuel(d, { input: fly, fire: false, dropFlare: true }, { input: fly, fire: false }, 1 / 60);
+    expect(d.a.flares).toBe(FLARE.perJet - 1); // cooldown: only one in 0.1 s
+    expect(d.flares.length).toBe(1);
+    for (let i = 0; i < 60 * (FLARE.burnTime + 0.5); i++) stepDuel(d, { input: fly, fire: false }, { input: fly, fire: false }, 1 / 60);
+    expect(d.flares.length).toBe(0);
+  });
+
+  it('can pull a missile off the jet, but not every time', () => {
+    let hitsWithout = 0;
+    let hitsWith = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      if (shot(seed, false).b.health < 100) hitsWithout++;
+      if (shot(seed, true).b.health < 100) hitsWith++;
+    }
+    expect(hitsWithout).toBe(20);
+    expect(hitsWith).toBeGreaterThan(2); // flares are not a force field
+    expect(hitsWith).toBeLessThan(17);
+  });
+
+  it('each further flare fools the same seeker less', () => {
+    const m = launchMissile(1, 'a', 'b', makeState({ z: 2000, alpha: 0 }));
+    const jet = makeState({ alpha: 0 });
+    const first = decoyChance(m, jet);
+    m.flaresSeen = 3;
+    expect(decoyChance(m, jet)).toBeCloseTo(first / 8, 9);
+  });
+
+  it('a bot under missile attack drops flares (except the trainee)', () => {
+    const missileAt = (bot: Bot) => {
+      const d = createDuel(2, makeFighter(makeState({ z: 2500, speed: 260 }), F47_GAME), makeFighter(makeState({ speed: 240 }), F47_GAME));
+      for (let i = 0; i < 60 * 10 && !d.result; i++) stepDuel(d, shooter.decide(d.a, d.b, 1 / 60), bot.decide(d.b, d.a, 1 / 60, pilotContext(d, 'b')), 1 / 60);
+      return FLARE.perJet - d.b.flares;
+    };
+    expect(missileAt(new Bot(1))).toBeGreaterThan(0);
+    expect(missileAt(new Bot(1, BOT_SKILLS.trainee))).toBe(0);
   });
 });

@@ -45,6 +45,7 @@ export interface Missile {
   age: number;
   guided: boolean;
   done: boolean;
+  flaresSeen: number; // flares already offered to this seeker (each later one fools it less)
 }
 
 export const missilePos = (m: Missile): V3 => v3(m.x, m.y, m.z);
@@ -69,7 +70,7 @@ export function launchMissile(id: number, owner: Side, target: Side, shooter: Fl
   const v = add(velocityOf(shooter), scale(nose, MISSILE.launchKick));
   // Start a little ahead and below the jet so it clears the airframe.
   const p = add(positionOf(shooter), add(scale(nose, 8), v3(0, -2, 0)));
-  return { id, owner, target, x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, age: 0, guided: true, done: false };
+  return { id, owner, target, x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, age: 0, guided: true, done: false, flaresSeen: 0 };
 }
 
 const cross = (a: V3, b: V3): V3 => v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);

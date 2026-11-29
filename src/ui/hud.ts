@@ -24,6 +24,7 @@ export interface HudFrame {
   health: number;
   ammo: number;
   missiles: number;
+  flares: number;
   /** Missile seeker: 'none', 'tracking' (building a lock) or 'locked'. */
   seeker: 'none' | 'tracking' | 'locked';
   /** An enemy missile is in the air toward us. */
@@ -80,7 +81,7 @@ export class Hud {
     this.padlockLabel.classList.toggle('out', f.padlock === 'out');
     this.padlockLabel.textContent = f.padlock === 'out' ? 'PADLOCK · TARGET OUT OF VIEW' : 'PADLOCK';
 
-    this.weapons.textContent = `GUN ${f.ammo} · MSL ${f.missiles}${f.seeker === 'locked' ? ' · LOCK' : ''}`;
+    this.weapons.textContent = `GUN ${f.ammo} · MSL ${f.missiles} · FLR ${f.flares}${f.seeker === 'locked' ? ' · LOCK' : ''}`;
     this.hp.textContent = `HP ${Math.ceil(f.health)}`;
     this.hp.classList.toggle('low', f.health <= 40);
     this.mwarn.hidden = !f.missileWarning;

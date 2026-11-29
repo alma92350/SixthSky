@@ -42,7 +42,7 @@ const aimDirOf = () => ({ x: Math.sin(aimAz) * Math.cos(aimEl), y: Math.sin(aimE
 const HUD_MODES = ['full', 'combat', 'minimal'] as const;
 const DIFFICULTY_LABEL = { trainee: 'Trainee', rookie: 'Rookie', veteran: 'Veteran', ace: 'Ace' } as const;
 let shakeTime = 0;
-const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'));
+const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'), $('flare'));
 
 let head = centeredHead();
 const bogeyDir = { x: 0, y: 0, z: -1 };
@@ -234,7 +234,7 @@ function frame(now: number): void {
     }
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
-    const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), cue };
+    const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), dropFlare: controls.flare, cue };
     acc += dt;
     while (acc >= STEP) {
       const bot = ai.decide(duel.b, duel.a, STEP, pilotContext(duel, 'b'));
@@ -267,6 +267,7 @@ function frame(now: number): void {
   world.update(flight);
   world.setBogey(duel.b.state);
   world.setMissiles(duel.missiles);
+  world.setFlares(duel.flares);
   world.tickEffects(dt);
 
   // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
@@ -301,6 +302,7 @@ function frame(now: number): void {
       health: duel.a.health,
       ammo: duel.a.ammo,
       missiles: duel.a.missiles,
+      flares: duel.a.flares,
       seeker: hasLock(duel.a) ? 'locked' : duel.a.lockTime > 0 ? 'tracking' : 'none',
       missileWarning: flying && pilotContext(duel, 'a').incoming.length > 0,
       scoredHit,

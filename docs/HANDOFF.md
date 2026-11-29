@@ -1,6 +1,6 @@
 # Handoff: Sixth Sky development
 
-Last updated: 2026-11-29, after mouse aim, HUD declutter, the threat arrow and Duel difficulty (on branch `claude/fervent-hamilton-dlsm56`), on top of PR #8 (`67e6350`, performance pass), PR #7 (`5c4d4d6`, settings and touch polish), PR #6 (G effects v2), PR #5 (`f426e18`, guns, missiles and the Duel loop), PR #4 (`8f804a1`, AI opponent), PR #3 (padlock view), PR #2 (flight model v2) and PR #1 (save/service-worker fixes). `main` deploys to GitHub Pages on every push.
+Last updated: 2026-11-29, after flares, pull-request CI and PNG app icons (on branch `claude/fervent-hamilton-dlsm56`), on top of PR #9 (`a20c381`, mouse aim, HUD modes, threat arrow, difficulty), PR #8 (`67e6350`, performance pass), PR #7 (`5c4d4d6`, settings and touch polish), PR #6 (G effects v2), PR #5 (`f426e18`, guns, missiles and the Duel loop), PR #4 (`8f804a1`, AI opponent), PR #3 (padlock view), PR #2 (flight model v2) and PR #1 (save/service-worker fixes). `main` deploys to GitHub Pages on every push.
 Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement IDs FR-xx).
 
 ## 1. Where the project stands
@@ -41,6 +41,7 @@ node e2e/perf-probe.mjs "" 10   # frame times, draw calls, triangles, dynamic sc
 | `src/sim/rng.ts` | Seeded RNG (mulberry32); state is one integer, so it snapshots | Never use `Math.random` in the simulation |
 | `src/sim/gun.ts` | Gun: `gunSolution` (range, lead direction from relative velocity, aim error), `hitChance`, `pipperDirection` (where the target must sit on screen for hits) | Gameplay numbers in `GUN` |
 | `src/sim/missile.ts` | Short-range IR missile: `seekerSees` (helmet-cued lock within an off-boresight limit), `launchMissile`, `stepMissile` (boost, drag, proportional navigation, G limit, proximity fuze). A hit does 70 damage | Gameplay numbers in `MISSILE`. No flares yet |
+| `src/sim/flare.ts` | Flares (FR-09): `releaseFlare`, `stepFlare` (falls, burns 3 s), `decoyChance` (higher far out and from the beam, lower up the tailpipe; halves with each flare the same seeker has already seen). The roll happens in `stepDuel` on the seeded RNG | Holding flares beats about 55–60% of 1.5–2.2 km rear shots; one flare far less. Chaff waits for radar missiles |
 | `src/sim/fighter.ts` | `Fighter` (flight state, health, ammo, missiles, seeker lock), `Command` (stick, gun, missile, helmet cue), `PilotContext` (incoming missiles), `Pilot` interface | The bot, scripted test pilots and later remote players all implement `Pilot` |
 | `src/sim/bot.ts` | AI pilot: modes recover / evade / defend / pursue / lag / lead, chosen every `reaction` s from the geometry; steering = roll into the lift plane + G feed-forward + correction; closure-rate throttle; gun inside a cone; missile with a lock from behind the target's wing line; missile defence = run, then break about 1.3 s before impact (`evadePlan`); manages its own G (eases off before blackout) and starts pull-outs from the height a sustainable-G pull-out needs (`pullOutHeight`) | Same inputs as a player. All state in `memory`, randomness from its own seeded `Rng` |
 | `src/sim/duel.ts` | `createDuel` / `stepDuel`: the whole fight per fixed step (seeker locks, launches, guns, missiles, kills, `events`, `result`); `runDuel` headless; `pilotContext`; `straightFlier`; `DUEL_STARTS` | The game loop in `main.ts` uses the same `stepDuel`, so tests cover what the player plays |
@@ -55,7 +56,8 @@ node e2e/perf-probe.mjs "" 10   # frame times, draw calls, triangles, dynamic sc
 | `src/core/version.ts` | `APP_VERSION` / `APP_BUILD` (injected by Vite `define`) and `checkForUpdate` | |
 | `vite.config.ts` | `base: './'`, emits `version.json` with version + build stamp, Vitest config | |
 | `public/sw.js` | Service worker: network-first page, cache-first assets, never caches `version.json` | Cache name `sixthsky-v1` is static (same as DataCenterMania); hashed asset names make that safe |
-| `public/manifest.webmanifest`, `public/icon.svg` | PWA manifest (fullscreen, landscape) and SVG icon | See known issues: iOS needs a PNG icon |
+| `public/manifest.webmanifest`, `public/icon*.png`, `public/apple-touch-icon.png`, `public/icon.svg` | PWA manifest (fullscreen, landscape) with PNG icons (192, 512, maskable 512) and the 180 px iOS home-screen icon, rendered from `icon.svg` | Re-render with Playwright if the SVG changes |
+| `.github/workflows/ci.yml` | On pull requests to `main`: `npm ci`, `npm test`, `npm run build` (no publish) | Added after PRs #1–#9 were merged untested by CI |
 | `.github/workflows/deploy.yml` | On push to `main`: `npm ci`, `npm test`, `npm run build`, force-push `dist/` to `gh-pages` | |
 | `e2e/perf-probe.mjs` | Playwright: flies the build on desktop and phone profiles, reports median / p95 frame time, draw calls, triangles, pixel ratio and dynamic scale (via the read-only `window.__sixthskyStats`); fails above 60 draw calls | Frame times in a headless container are emulated (SwiftShader) and only useful to compare builds; draw calls are exact |
 | `e2e/smoke.mjs` | Playwright: menu → fly → back, on desktop and phone profiles; checks HUD, save, page errors | Playwright is not a dependency; install with `--no-save` |
@@ -85,12 +87,11 @@ Each item lists its PRD requirement and a done-when check.
 
 ## 6. Known issues and gaps
 
-- **iOS home-screen icon:** iOS ignores SVG `apple-touch-icon`. Add `apple-touch-icon.png` (180×180) and PNG manifest icons (192, 512, maskable 512), as IronVanguard does.
 - **Bundle size:** about 514 kB (134 kB gzipped), mostly three.js. The size warning is raised to 1,500 kB in `vite.config.ts`; revisit with code splitting when content grows.
 - **Renderer:** `WebGLRenderer` for now. The PRD targets the three.js WebGPU renderer with WebGL2 fallback; switch once visuals need it and test on iOS 26 Safari.
 - **Padlock limits:** the neck reaches about 126° to each side and cannot look straight behind, so a threat at your six shows "TARGET OUT OF VIEW"; there is no off-screen arrow yet. Only one bogey exists, so there is no target selection ("nearest threat" once there are several). Free look springs back at once on release. No head lean under G yet (PRD).
 - **Duel:** the AI J-50 spawns 7 km ahead, head-on, and fights with gun and missiles. No collision between jets. When the fight ends, the dead jet and its killer freeze (a surviving player keeps flying) for 1.5 s of fireball, then the result screen shows.
-- **Missiles:** no flares or chaff yet (FR-09), so a rear-aspect shot inside about 2 km is lethal whatever the target does; running away defeats longer shots. The bot only fires from behind the player's wing line for that reason; the player can fire from any aspect. Gameplay numbers in `MISSILE` need playtesting.
+- **Missiles and flares:** flares (C / FLR / gamepad Y) can pull an IR missile off; the bot uses them too (not the Trainee). Running away still defeats long shots. The bot still only fires from behind the player's wing line; the player can fire from any aspect. No chaff (no radar missiles yet). Gameplay numbers in `MISSILE` need playtesting.
 - **Sound:** only breathing and the G-suit so far (on/off in Settings or M, saved). **No tracers, muzzle flash or weapon sound** yet; hits show as a flash on the target box (scored) or a red vignette pulse (taken).
 - **Bot fights:** with missiles and G limits, bot-vs-bot runs from the head-on start (F-47 vs J-50) end decisively in about 24 of 30 seeds within 150 s, but the F-47 side wins about 18 to 6: not tuned for balance yet (stage 1e). No crashes and no bot G-LOC in 30 fights; lowest altitude about 860 m. Lowest altitude seen across 30 three-minute fights: about 500 m (recovery mode keeps them out of the sea).
 - **Flight model:** no sideslip, spin or terrain collision (only sea level). Crash = altitude ≤ 0. Stall in manual mode is a "mush" (lift collapses, nose pushed back down) rather than a violent departure; tune by playtest. Assist level is switched with keys 1/2/3 until the settings screen exists (default Assisted, stored in the save, no format change).
@@ -111,7 +112,7 @@ From the PRD's Open questions: cosmetic packs via signed unlock codes vs everyth
 
 ## 8. Working notes (how this was run)
 
-- **PRs get no CI.** `deploy.yml` only runs on pushes to `main`, so tests run after merging. Add a `pull_request` trigger that runs `npm test` and `npm run build` (without the publish step) so PRs are checked first.
+- **PR CI:** `ci.yml` now runs tests and the build on every pull request; `deploy.yml` still publishes on pushes to `main`.
 - **Branch workflow in the cloud sessions:** work on `claude/fervent-hamilton-dlsm56`; PRs are squash-merged, so the next session should run `git fetch && git merge origin/main` on the branch (a force-push was blocked in that environment) and push normally.
 - **Smoke test in the cloud container:** Chromium is preinstalled; run `NODE_PATH=$(npm root -g) CHROME_PATH=/opt/pw-browsers/chromium node e2e/smoke.mjs "" <screenshot-dir>` after `npm run build`. It checks the menu, HUD, padlock label, free look, save banking and page errors on desktop and phone profiles.
 - Quick numeric checks of the flight model: write a small script and run it with `npx vite-node` (it imports the TypeScript directly).

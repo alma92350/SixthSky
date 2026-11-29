@@ -32,13 +32,14 @@ export interface BotSkill {
   pullGain: number; // stick per rad of remaining angle
   assist: AssistLevel;
   missiles?: boolean; // may launch missiles (default true)
+  flares?: boolean; // uses flares against missiles (default true)
   maxPull?: number; // stick cap outside pull-outs: lower = gentler turns, easier to stay behind (default 1)
 }
 
 export const BOT_VETERAN: BotSkill = { reaction: 0.35, aimNoise: 0.003, fireCone: 0.03, pullGain: 3, assist: 'standard' };
 export const BOT_ROOKIE: BotSkill = { reaction: 0.8, aimNoise: 0.012, fireCone: 0.05, pullGain: 2, assist: 'assisted', maxPull: 0.8 };
 /** For learning: gun only, gentle turns, slow to react, poor aim. */
-export const BOT_TRAINEE: BotSkill = { reaction: 1.4, aimNoise: 0.045, fireCone: 0.06, pullGain: 1.5, assist: 'assisted', missiles: false, maxPull: 0.5 };
+export const BOT_TRAINEE: BotSkill = { reaction: 1.4, aimNoise: 0.045, fireCone: 0.06, pullGain: 1.5, assist: 'assisted', missiles: false, flares: false, maxPull: 0.5 };
 export const BOT_ACE: BotSkill = { reaction: 0.2, aimNoise: 0.0015, fireCone: 0.025, pullGain: 3.5, assist: 'standard' };
 
 export type Difficulty = 'trainee' | 'rookie' | 'veteran' | 'ace';
@@ -117,8 +118,11 @@ export class Bot implements Pilot {
     // until flares exist (FR-09) a head-on shot would leave a player no way out.
     const behindHim = dotRel(velocityOf(e), sub(positionOf(s), positionOf(e))) < 0;
     const fireMissile = (this.skill.missiles ?? true) && (m.mode === 'lead' || m.mode === 'pursue') && behindHim && hasLock(self) && self.missiles > 0 && ctx.ownMissilesInFlight === 0 && sol.range > 900 && sol.range < 3600;
+    // Flares while a missile is closing in (the duel rate-limits releases).
+    const threat = ctx.incoming.length > 0 && m.mode === 'evade' && (this.skill.flares ?? true);
+    const dropFlare = threat && ctx.incoming.some((mm) => len(sub(mm.pos, positionOf(s))) < 3000);
     m.rngState = this.rng.state;
-    return { input, fire, fireMissile };
+    return { input, fire, fireMissile, dropFlare };
   }
 }
 
