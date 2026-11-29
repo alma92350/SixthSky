@@ -1,4 +1,5 @@
 import { attitude, type AssistLevel, type FlightState } from '../flight/model';
+import type { Vision } from '../flight/pilot';
 
 const KNOTS = 1.94384;
 const FEET = 3.28084;
@@ -30,6 +31,8 @@ export interface HudFrame {
   /** Our rounds hit this frame / we were hit this frame. */
   scoredHit: boolean;
   tookHit: boolean;
+  /** What the pilot's eyes can do right now (grey-out, tunnel, blackout, red-out). */
+  vision: Vision;
 }
 
 /** Helmet-display layer drawn as HTML over the canvas: flight data, target box, weapons, warnings, G effects. */
@@ -50,6 +53,8 @@ export class Hud {
   private readonly hp = byId('hud-hp');
   private readonly mwarn = byId('hud-mwarn');
   private readonly vignette = byId('vignette');
+  private readonly blackout = byId('blackout');
+  private readonly glocLabel = byId('gloc-label');
   private hitFlash = 0; // frames left of the "hit" flash on the target box
   private damage = 0; // red flash when we are hit, decays
   reducedMotion = false;
@@ -63,7 +68,8 @@ export class Hud {
     this.thr.textContent = f.throttle > 0.95 ? 'AB' : `${Math.round(f.throttle * 100)}%`;
     this.aoa.textContent = `α ${Math.round((s.alpha * 180) / Math.PI)}°`;
     this.mode.textContent = ASSIST_LABEL[f.assist];
-    this.warn.hidden = !s.stalled;
+    this.warn.hidden = !s.stalled && !f.vision.warning;
+    this.warn.textContent = s.stalled ? 'STALL' : 'G-LOC RISK';
     this.padlockLabel.hidden = f.padlock === 'off';
     this.padlockLabel.classList.toggle('out', f.padlock === 'out');
     this.padlockLabel.textContent = f.padlock === 'out' ? 'PADLOCK · TARGET OUT OF VIEW' : 'PADLOCK';
@@ -92,11 +98,15 @@ export class Hud {
     if (f.tookHit) this.damage = 1;
     else this.damage = Math.max(0, this.damage - dt * 2.5);
 
-    // Grey-out and tunnel vision above 5 G, red-out below -2 G, and a red flash when hit.
-    const grey = Math.max(0, Math.min(1, (s.gLoad - 5) / 4));
-    const red = Math.max(0, Math.min(1, (-s.gLoad - 2) / 1));
-    this.vignette.style.setProperty('--grey', String(this.reducedMotion ? grey * 0.5 : grey));
-    this.vignette.style.setProperty('--red', String(Math.max(red, this.damage * (this.reducedMotion ? 0.4 : 0.8))));
+    // The pilot's vision, from the body model: grey wash, closing tunnel, blackout; red-out and a red
+    // pulse when hit. Reduced motion softens the grey and tunnel, but never hides a blackout.
+    const v = f.vision;
+    const soft = this.reducedMotion ? 0.5 : 1;
+    this.vignette.style.setProperty('--grey', String(v.grey * soft));
+    this.vignette.style.setProperty('--tunnel', String(v.tunnel * soft));
+    this.vignette.style.setProperty('--red', String(Math.max(v.red, this.damage * (this.reducedMotion ? 0.4 : 0.8))));
+    this.blackout.style.setProperty('--black', String(v.black));
+    this.glocLabel.hidden = v.black < 1;
   }
 }
 

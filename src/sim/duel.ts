@@ -4,6 +4,7 @@
  * Deterministic: same seed and same commands, same fight.
  */
 import { makeState, step, type Airframe, type FlightState } from '../flight/model';
+import { isConscious, stepPilot } from '../flight/pilot';
 import { GUN, gunSolution, hitChance } from './gun';
 import { hasLock, isAlive, makeFighter, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
 import { launchMissile, MISSILE, missilePos, missileVel, seekerSees, stepMissile, type Missile, type Side } from './missile';
@@ -113,14 +114,24 @@ function weapons(d: Duel, side: Side, cmd: Command, dt: number): void {
 }
 
 /** Advances the whole fight by one step. Does nothing once there is a result. */
+/** An unconscious pilot (G-LOC) lets go of the stick and the trigger; the throttle stays where it was. */
+function limp(f: Fighter, cmd: Command): Command {
+  if (isConscious(f.body)) return cmd;
+  return { input: { pitch: 0, roll: 0, throttle: cmd.input.throttle, assist: cmd.input.assist }, fire: false };
+}
+
 export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): void {
   d.events = [];
   if (d.result) return;
+  cmdA = limp(d.a, cmdA);
+  cmdB = limp(d.b, cmdB);
   // Both sides act on the same snapshot, then everything moves: neither side gets to react first.
   weapons(d, 'a', cmdA, dt);
   weapons(d, 'b', cmdB, dt);
   d.a.state = step(d.a.state, cmdA.input, dt, d.a.airframe);
   d.b.state = step(d.b.state, cmdB.input, dt, d.b.airframe);
+  d.a.body = stepPilot(d.a.body, d.a.state.gLoad, dt);
+  d.b.body = stepPilot(d.b.body, d.b.state.gLoad, dt);
   for (const m of d.missiles) {
     if (m.done) continue;
     const target = d[m.target];

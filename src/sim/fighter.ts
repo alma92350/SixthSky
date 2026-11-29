@@ -1,4 +1,5 @@
 import type { Airframe, FlightInput, FlightState } from '../flight/model';
+import { freshPilot, type PilotBody } from '../flight/pilot';
 import { GUN } from './gun';
 import { MISSILE } from './missile';
 import type { V3 } from './vec';
@@ -13,10 +14,11 @@ export interface Fighter {
   missiles: number;
   missileCooldown: number; // s until the next launch is allowed
   lockTime: number; // s the seeker has continuously tracked the enemy
+  body: PilotBody; // the pilot under G: strain, fatigue, G-LOC
 }
 
 export function makeFighter(state: FlightState, airframe: Airframe): Fighter {
-  return { state, airframe, health: 100, ammo: GUN.ammo, gunPhase: 0, missiles: MISSILE.perJet, missileCooldown: 0, lockTime: 0 };
+  return { state, airframe, health: 100, ammo: GUN.ammo, gunPhase: 0, missiles: MISSILE.perJet, missileCooldown: 0, lockTime: 0, body: freshPilot() };
 }
 
 export const isAlive = (f: Fighter): boolean => f.health > 0 && !f.state.crashed;
