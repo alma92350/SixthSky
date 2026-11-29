@@ -110,10 +110,12 @@ for (const [name, ctxOpts] of [
   // Settings: changes apply and are saved (save v3).
   await page.click('#open-settings');
   await page.selectOption('select[name=assist]', 'manual');
+  await page.selectOption('select[name=difficulty]', 'trainee');
   if (name === 'phone') await page.selectOption('select[name=touchLayout]', 'mirrored');
   await page.click('#close-settings');
   const set = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-  check(set?.version === 3 && set?.settings?.assist === 'manual', `${name}: settings are saved`);
+  check(set?.version === 4 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
+  check((await page.locator('#fly').textContent()) === 'Duel · Trainee', `${name}: the Duel button shows the difficulty`);
   if (name === 'phone') {
     check(set?.settings?.touchLayout === 'mirrored', `${name}: left-handed layout saved`);
     await page.click('#fly');
@@ -124,6 +126,38 @@ for (const [name, ctxOpts] of [
     await page.screenshot({ path: `${outDir}/${name}-mirrored.png` });
     await page.click('#pause');
     await page.click('#quit');
+  }
+
+  // Desktop only: helmet display modes, mouse aim, and the off-screen threat arrow.
+  if (name === 'desktop') {
+    await page.click('#fly');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('KeyH');
+    await page.keyboard.press('KeyH');
+    check((await page.evaluate(() => document.body.classList.contains('hud-minimal'))) && (await page.locator('#hud-hdg').isHidden()), `${name}: H cycles the helmet display to minimal`);
+    await page.keyboard.press('KeyH');
+    check(await page.locator('#hud-hdg').isVisible(), `${name}: and back to full`);
+    await page.click('#pause');
+    await page.click('#quit');
+
+    await page.click('#open-settings');
+    await page.check('input[name=mouseAim]');
+    await page.click('#close-settings');
+    await page.click('#fly');
+    await page.mouse.move(640, 360);
+    for (let i = 1; i <= 20; i++) await page.mouse.move(640 + i * 20, 360);
+    check(await page.locator('#hud-aim').isVisible(), `${name}: mouse aim shows the aim point`);
+    await page.waitForTimeout(5000);
+    const hdg = Number(await page.locator('#hud-hdg').textContent());
+    check(hdg > 30 && hdg < 180, `${name}: moving the mouse right turns the jet right (heading ${hdg})`);
+    await page.waitForTimeout(6000); // the J-50 passes and ends up out of view
+    check(await page.locator('#hud-arrow').isVisible() || (await page.locator('#hud-box').isVisible()), `${name}: the threat is always marked (box or edge arrow)`);
+    await page.screenshot({ path: `${outDir}/${name}-mouseaim.png` });
+    await page.click('#pause');
+    await page.click('#quit');
+    await page.click('#open-settings');
+    await page.uncheck('input[name=mouseAim]');
+    await page.click('#close-settings');
   }
 
   // Duel loop: fly into the sea, see the result screen, go back to the menu; the loss is saved.
@@ -140,7 +174,7 @@ for (const [name, ctxOpts] of [
     await page.click('#to-menu');
     check(await page.locator('#fly').isVisible(), `${name}: back to the menu from the result screen`);
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-    check(after?.stats?.duelsLost === 1 && after?.version === 3, `${name}: the lost duel is saved`);
+    check(after?.stats?.duelsLost === 1 && after?.version === 4, `${name}: the lost duel is saved`);
   }
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();

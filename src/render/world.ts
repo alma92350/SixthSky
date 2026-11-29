@@ -149,6 +149,20 @@ export class World {
     return { x: ((this.tmpA.x + 1) / 2) * w, y: ((1 - this.tmpA.y) / 2) * h };
   }
 
+  /**
+   * Edge-of-screen arrow toward a world direction that is off screen (behind or outside the view):
+   * position on an ellipse near the screen edge, and the angle to point the arrow (rad, screen axes).
+   * Null when the direction is on screen.
+   */
+  edgeArrow(dir: { x: number; y: number; z: number }, w: number, h: number): { x: number; y: number; angle: number } | null {
+    const on = this.dirOnScreen(dir, w, h);
+    if (on && on.x > 0 && on.x < w && on.y > 0 && on.y < h) return null;
+    // Direction in camera axes: x right, y up, z backward.
+    this.tmpB.set(dir.x, dir.y, dir.z).transformDirection(this.camera.matrixWorldInverse);
+    const angle = Math.atan2(-this.tmpB.y, this.tmpB.x);
+    return { x: w / 2 + Math.cos(angle) * w * 0.42, y: h / 2 + Math.sin(angle) * h * 0.4, angle };
+  }
+
   /** Shows the missiles in flight (a pool of meshes, reused frame to frame). */
   setMissiles(list: readonly { x: number; y: number; z: number; vx: number; vy: number; vz: number }[]): void {
     while (this.missileMeshes.length < list.length) {

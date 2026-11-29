@@ -5,13 +5,15 @@ import { defaultStore, readKey, writeKey, type KeyValueStore } from './storage';
  * Bump SAVE_VERSION whenever the shape changes, and add a migration below:
  * an old save must always load in a new build (tested in tests/save.test.ts).
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const SAVE_KEY = 'sixthsky.save';
 const EXPORT_TAG = 'sixthsky-save';
 
 export type FlightAssist = 'assisted' | 'standard' | 'manual';
 export type Quality = 'low' | 'medium' | 'high';
 export type TouchLayout = 'standard' | 'mirrored';
+export type HudMode = 'full' | 'combat' | 'minimal';
+export type Difficulty = 'trainee' | 'rookie' | 'veteran' | 'ace';
 
 export interface SaveData {
   version: number;
@@ -28,6 +30,9 @@ export interface SaveData {
     sound: boolean;
     gyro: boolean; // tilt the phone to fly (touch screens)
     touchLayout: TouchLayout; // mirrored = stick on the right, buttons on the left
+    mouseAim: boolean; // PC: the jet follows the mouse (instructor mode)
+    hudMode: HudMode; // declutter level (FR-03)
+    difficulty: Difficulty; // how well the AI flies and shoots in the Duel
   };
   stats: { flights: number; flightSeconds: number; lastExportAt: string | null; duelsWon: number; duelsLost: number };
 }
@@ -40,7 +45,7 @@ export function newSave(now: Date = new Date()): SaveData {
     updatedAt: iso,
     pilot: { callsign: 'Rookie', level: 1, xp: 0 },
     unlocks: ['f-47'],
-    settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard' },
+    settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie' },
     stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0 },
   };
 }
@@ -62,6 +67,14 @@ const migrations: Record<number, (d: AnyRecord) => void> = {
     if (typeof settings.sound !== 'boolean') settings.sound = true;
     if (typeof settings.gyro !== 'boolean') settings.gyro = false;
     if (settings.touchLayout !== 'standard' && settings.touchLayout !== 'mirrored') settings.touchLayout = 'standard';
+    d.settings = settings;
+  },
+  // v3 -> v4: mouse-aim flying, HUD declutter modes, Duel difficulty.
+  3: (d) => {
+    const settings = (d.settings && typeof d.settings === 'object' ? d.settings : {}) as AnyRecord;
+    if (typeof settings.mouseAim !== 'boolean') settings.mouseAim = false;
+    if (!['full', 'combat', 'minimal'].includes(settings.hudMode as string)) settings.hudMode = 'full';
+    if (!['trainee', 'rookie', 'veteran', 'ace'].includes(settings.difficulty as string)) settings.difficulty = 'rookie';
     d.settings = settings;
   },
 };
@@ -103,6 +116,9 @@ function normalize(d: AnyRecord): SaveData {
       sound: pickBool(s.sound, base.settings.sound),
       gyro: pickBool(s.gyro, base.settings.gyro),
       touchLayout: pickOne(s.touchLayout, ['standard', 'mirrored'] as const, base.settings.touchLayout),
+      mouseAim: pickBool(s.mouseAim, base.settings.mouseAim),
+      hudMode: pickOne(s.hudMode, ['full', 'combat', 'minimal'] as const, base.settings.hudMode),
+      difficulty: pickOne(s.difficulty, ['trainee', 'rookie', 'veteran', 'ace'] as const, base.settings.difficulty),
     },
     stats: {
       flights: Math.floor(pickNum(st.flights, 0, 0)),

@@ -33,6 +33,10 @@ export interface HudFrame {
   tookHit: boolean;
   /** What the pilot's eyes can do right now (grey-out, tunnel, blackout, red-out). */
   vision: Vision;
+  /** Mouse-aim point on screen (PC instructor mode), or null. */
+  aim: ScreenPoint | null;
+  /** Arrow at the screen edge toward the enemy when it is out of view, or null. */
+  threatArrow: (ScreenPoint & { angle: number }) | null;
 }
 
 /** Helmet-display layer drawn as HTML over the canvas: flight data, target box, weapons, warnings, G effects. */
@@ -52,6 +56,8 @@ export class Hud {
   private readonly weapons = byId('hud-weapons');
   private readonly hp = byId('hud-hp');
   private readonly mwarn = byId('hud-mwarn');
+  private readonly aimMark = byId('hud-aim');
+  private readonly arrow = byId('hud-arrow');
   private readonly vignette = byId('vignette');
   private readonly blackout = byId('blackout');
   private readonly glocLabel = byId('gloc-label');
@@ -81,6 +87,11 @@ export class Hud {
 
     place(this.fpm, f.fpm);
     place(this.pipper, f.pipper);
+    place(this.aimMark, f.aim);
+    if (f.threatArrow) {
+      this.arrow.hidden = false;
+      this.arrow.style.transform = `translate(${f.threatArrow.x}px, ${f.threatArrow.y}px) rotate(${f.threatArrow.angle}rad)`;
+    } else this.arrow.hidden = true;
 
     if (f.scoredHit) this.hitFlash = 6;
     else if (this.hitFlash > 0) this.hitFlash -= 1;
