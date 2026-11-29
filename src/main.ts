@@ -15,6 +15,7 @@ import { applySnapshot, snapshotOf } from './net/protocol';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
 import { MRM } from './sim/missile';
+import { situationPicture, type SituationItem } from './ui/situation';
 import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './sim/sensors';
 import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
@@ -421,6 +422,37 @@ function frame(now: number): void {
             weaponsFree: duel.orders[my].weaponsFree,
           }
         : null,
+    },
+    dt,
+  );
+  // The cockpit's large display and moving stick and throttle (stage 1c cockpit).
+  const me = duel[my];
+  const items: SituationItem[] = [];
+  if (duel[op].health > 0 && level !== 'none') items.push({ kind: 'enemy', pos: me.track.pos, level });
+  for (const dr of duel.drones) if (dr.side === my && entity(duel, dr.id)) items.push({ kind: 'drone', pos: dr.f.state });
+  for (const m of duel.missiles) if (!m.done) items.push({ kind: m.owner === my ? 'missile-out' : 'missile-in', pos: m });
+  const vis = visionOf(me.body);
+  world.cockpit.update(
+    {
+      stick: { pitch: controls.state.pitch, roll: controls.state.roll },
+      throttle: controls.state.throttle,
+      speedKt: flight.speed * 1.94384,
+      altFt: flight.y * 3.28084,
+      g: flight.gLoad,
+      alphaDeg: (flight.alpha * 180) / Math.PI,
+      health: me.health,
+      gun: me.ammo,
+      msl: me.missiles,
+      mrm: me.radarMissiles,
+      flr: me.flares,
+      chf: me.chaff,
+      radarOn: me.radarOn,
+      track: { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[duel[op].health > 0 ? level : 'none'],
+      rangeKm: level !== 'none' && duel[op].health > 0 ? Math.hypot(me.track.pos.x - flight.x, me.track.pos.y - flight.y, me.track.pos.z - flight.z) / 1000 : null,
+      wingmen: duel.drones.some((dr) => dr.side === my) ? `${duel.drones.filter((dr) => dr.side === my && entity(duel, dr.id)).length} WISP ${duel.orders[my].order.toUpperCase()} ${duel.orders[my].weaponsFree ? 'FREE' : 'HOLD'}` : null,
+      picture: situationPicture(flight, items, 40000),
+      pictureRangeKm: 40,
+      alert: pilotContext(duel, my).incoming.length > 0 ? 'MISSILE' : flight.stalled ? 'STALL' : vis.warning ? 'G-LOC RISK' : pilotContext(duel, my).spiked ? 'SPIKE' : null,
     },
     dt,
   );
