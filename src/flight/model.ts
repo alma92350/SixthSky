@@ -62,7 +62,7 @@ export interface Airframe {
   thrustVectoring: number; // 0 (none) .. 1 (full): keeps nose control and adds lift beyond the stall
 }
 
-export const F47_GAME: Airframe = {
+export const WARDEN: Airframe = {
   maxRollRate: 3.0,
   maxG: 9,
   minG: -3,
@@ -79,8 +79,8 @@ export const F47_GAME: Airframe = {
 };
 
 /** The agile "knife fighter": thrust vectoring and a lower corner speed. */
-export const J50_GAME: Airframe = {
-  ...F47_GAME,
+export const RONIN: Airframe = {
+  ...WARDEN,
   maxRollRate: 3.4,
   cornerSpeed: 205,
   thrustAccel: 26,
@@ -118,12 +118,12 @@ function rotateAround(u: V3, k: V3, angle: number): V3 {
 }
 
 /** Lift available at full-lift angle of attack: grows with speed squared. */
-export function aeroG(speed: number, af: Airframe = F47_GAME): number {
+export function aeroG(speed: number, af: Airframe = WARDEN): number {
   return Math.max(1e-3, af.maxG * (speed / af.cornerSpeed) ** 2);
 }
 
 /** Angle of attack that holds 1 G at this speed (used to start a flight already trimmed). */
-export function trimAlpha(speed: number, af: Airframe = F47_GAME): number {
+export function trimAlpha(speed: number, af: Airframe = WARDEN): number {
   return clamp((af.alphaStall * 1) / aeroG(speed, af), 0, af.alphaStall);
 }
 
@@ -196,7 +196,7 @@ export function pathAttitude(s: FlightState): Attitude {
 }
 
 /** G available at this speed at the stall angle, clamped to [1, maxG]. */
-export function availableG(speed: number, af: Airframe = F47_GAME): number {
+export function availableG(speed: number, af: Airframe = WARDEN): number {
   return clamp(aeroG(speed, af), 1, af.maxG);
 }
 
@@ -204,7 +204,7 @@ export function availableG(speed: number, af: Airframe = F47_GAME): number {
  * Load factor the stick asks for. Neutral stick holds `trim` (1 G); full pull asks for `limit`;
  * full push asks for the negative G limit.
  */
-export function commandedG(pitchInput: number, speed: number, af: Airframe = F47_GAME, trim = 1, limit = availableG(speed, af)): number {
+export function commandedG(pitchInput: number, speed: number, af: Airframe = WARDEN, trim = 1, limit = availableG(speed, af)): number {
   const p = clamp(pitchInput, -1, 1);
   return p >= 0 ? trim + p * (Math.max(limit, trim) - trim) : trim + p * (trim - af.minG);
 }
@@ -225,7 +225,7 @@ const STALL_LIFT_WIDTH = 0.35; // lift falls to its floor within this fraction o
 const STALL_LIFT_FLOOR = 0.3;
 const STALL_DRAG = 20; // m/s^2 of extra drag at one full alphaStall past the stall
 
-export function step(s: FlightState, input: FlightInput, dt: number, af: Airframe = F47_GAME): FlightState {
+export function step(s: FlightState, input: FlightInput, dt: number, af: Airframe = WARDEN): FlightState {
   if (s.crashed) return s;
   const assist = input.assist ?? 'standard';
   const limited = assist !== 'manual';

@@ -5,7 +5,7 @@ import { defaultStore, readKey, writeKey, type KeyValueStore } from './storage';
  * Bump SAVE_VERSION whenever the shape changes, and add a migration below:
  * an old save must always load in a new build (tested in tests/save.test.ts).
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const SAVE_KEY = 'sixthsky.save';
 const EXPORT_TAG = 'sixthsky-save';
 
@@ -44,7 +44,7 @@ export function newSave(now: Date = new Date()): SaveData {
     createdAt: iso,
     updatedAt: iso,
     pilot: { callsign: 'Rookie', level: 1, xp: 0 },
-    unlocks: ['f-47'],
+    unlocks: ['warden'],
     settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie' },
     stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0 },
   };
@@ -76,6 +76,11 @@ const migrations: Record<number, (d: AnyRecord) => void> = {
     if (!['full', 'combat', 'minimal'].includes(settings.hudMode as string)) settings.hudMode = 'full';
     if (!['trainee', 'rookie', 'veteran', 'ace'].includes(settings.difficulty as string)) settings.difficulty = 'rookie';
     d.settings = settings;
+  },
+  // v4 -> v5: fictional aircraft names only (no real designations): rename unlock ids.
+  4: (d) => {
+    const renamed: Record<string, string> = { 'f-47': 'warden', 'fa-xx': 'warden-n', 'f/a-xx': 'warden-n', 'j-36': 'monolith', 'j-50': 'ronin', 'su-x': 'harrow' };
+    if (Array.isArray(d.unlocks)) d.unlocks = [...new Set(d.unlocks.map((u) => (typeof u === 'string' ? (renamed[u] ?? u) : u)))];
   },
 };
 

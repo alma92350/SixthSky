@@ -1,6 +1,6 @@
 # Sixth Sky
 
-First-person sixth-generation fighter dogfights in the browser: the F-47 against the J-36, J-50 and a Russian Su-57 successor, flown from inside the cockpit. Runs on **PCs** (keyboard, mouse, gamepad, HOTAS) and **phones** (touch), later in **VR on Meta Quest** through WebXR. Free, installable as a web app, works offline. No server.
+First-person sixth-generation fighter dogfights in the browser, set in a fictional 2038, flown from inside the cockpit. All jets have invented names (Warden, Monolith, Ronin, Harrow) and generic shapes. Runs on **PCs** (keyboard, mouse, gamepad, HOTAS) and **phones** (touch), later in **VR on Meta Quest** through WebXR. Free, installable as a web app, works offline. No server.
 
 **Play:** https://alma92350.github.io/SixthSky/ (redeployed automatically: every push to `main` runs the tests, builds and publishes to the `gh-pages` branch)
 

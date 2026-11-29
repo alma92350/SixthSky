@@ -1,5 +1,5 @@
 import { anglesToward, centeredHead, directionInBody, lookDirection, PILOT_NECK, updateHead, type HeadState } from '../src/flight/head';
-import { F47_GAME, makeState, step, type FlightInput, type FlightState } from '../src/flight/model';
+import { WARDEN, makeState, step, type FlightInput, type FlightState } from '../src/flight/model';
 
 const DT = 1 / 120;
 const unit = (x: number, y: number, z: number) => {
@@ -101,13 +101,13 @@ describe('free look', () => {
       let s = makeState({ speed: 250 });
       let h = centeredHead();
       for (let i = 0; i < 600; i++) {
-        s = step(s, input, DT, F47_GAME);
+        s = step(s, input, DT, WARDEN);
         h = updateHead(h, { padlock: { yaw: 1, pitch: 0.2 }, look: { yaw: 0, pitch: 0 }, looking: false }, DT).head;
       }
       return s;
     };
     let plain = makeState({ speed: 250 });
-    for (let i = 0; i < 600; i++) plain = step(plain, input, DT, F47_GAME);
+    for (let i = 0; i < 600; i++) plain = step(plain, input, DT, WARDEN);
     expect(run()).toEqual(plain); // the head module has no way to feed back into the airframe
   });
 });
@@ -122,7 +122,7 @@ describe('padlock through a hard turn', () => {
     let worst = 0;
     let reachable = true;
     for (let i = 0; i < 6 * 120; i++) {
-      s = step(s, { pitch: 0.7, roll: 0, throttle: 1, assist: 'standard' }, DT, F47_GAME);
+      s = step(s, { pitch: 0.7, roll: 0, throttle: 1, assist: 'standard' }, DT, WARDEN);
       const dir = unit(target.x - s.x, target.y - (s.y + 1.2), target.z - s.z);
       const u = updateHead(h, { padlock: anglesToward(directionInBody(s, dir)), look: { yaw: 0, pitch: 0 }, looking: false }, DT);
       h = u.head;

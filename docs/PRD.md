@@ -57,7 +57,9 @@ Benchmarks used for this PRD: median mobile game retention is about [27% on day 
 
 ## Real-world grounding and fictionalization
 
-No sixth-generation fighter is operational today, so the game is set in 2038 and every performance number is invented. Public facts set the look and role of each faction's jet; gameplay sets the rest.
+No sixth-generation fighter is operational today, so the game is set in 2038 and every performance number is invented. Public facts about real programs inspired each faction's role; gameplay sets the rest.
+
+**The table below is background research for the design team only. None of these program names, designations, manufacturer names or shapes appear in the game** (owner decision, 2026-11-29): every jet in the game has an invented name and a generic shape.
 
 | Program | Public facts (Nov 2026) | What the game borrows |
 | --- | --- | --- |
@@ -68,8 +70,9 @@ No sixth-generation fighter is operational today, so the game is set in 2038 and
 
 ### Fictionalization rules
 
-- Jets use their real designations (F-47, J-36, J-50, F/A-XX). Their in-game specs are still invented and never claim real performance.
-- Russia has no real sixth-gen designation yet, so its jet uses the placeholder "Su-X" (a Su-57 successor) until a real program name is public.
+- **No real names.** Jets, drones and weapons use invented names only: no real aircraft names, designations (such as F-47 or J-50), program names or manufacturer names, in the game, its store pages or its marketing (owner decision, 2026-11-29, to avoid legal issues). The names live in one file in the code (`src/content/aircraft.ts`).
+- **No copied shapes.** Models are generic, plausible sixth-gen shapes (tailless deltas and the like), never copies of a real or rendered design.
+- Faction jets: **Warden** (US-style coalition), **Monolith** and **Ronin** (China-style coalition), **Harrow** (Russia-style coalition); variant **Warden-N** (carrier). These are working names, changeable in one place.
 - The setting is a fictional 2038 crisis between fictional coalitions. No real present-day conflicts, leaders or named units.
 - Stats are tuned for fun and balance. The in-game codex labels them "projected / fictional" and never claims real capability.
 - The tone respects all three nations' pilots as professionals. No faction is portrayed as evil; each campaign is playable from every side.
@@ -82,18 +85,18 @@ Each faction has one hero sixth-gen fighter at launch, one unlockable variant, a
 
 | Faction | Aircraft (in-game) | Stealth | Sensors / network | Agility | Range / payload | EW | Playstyle |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| USA | F-47 | 5 | 5 | 3 | 4 | 3 | "Quarterback": see first, let drones take shots, avoid the merge |
-| China | J-36 | 4 | 5 | 2 | 5 | 3 | "Mothership": huge missile load, long-range kills, weak in a turning fight |
-| China | J-50 | 4 | 3 | 5 | 3 | 3 | "Knife fighter": thrust vectoring, wins close in |
-| Russia | Su-X (Su-57 successor) | 3 | 3 | 5 | 4 | 5 | "Brawler": blinds enemy sensors with jamming, forces the merge |
+| USA | Warden | 5 | 5 | 3 | 4 | 3 | "Quarterback": see first, let drones take shots, avoid the merge |
+| China | Monolith | 4 | 5 | 2 | 5 | 3 | "Mothership": huge missile load, long-range kills, weak in a turning fight |
+| China | Ronin | 4 | 3 | 5 | 3 | 3 | "Knife fighter": thrust vectoring, wins close in |
+| Russia | Harrow | 3 | 3 | 5 | 4 | 5 | "Brawler": blinds enemy sensors with jamming, forces the merge |
 
-Unlockable variants: US F/A-XX naval fighter (shorter range, carrier campaign later), J-50 carrier variant, Su-X two-seat command version (better drone control, less agile).
+Unlockable variants: Warden-N carrier fighter (shorter range, carrier campaign later), a Ronin carrier variant, a Harrow two-seat command version (better drone control, less agile).
 
-**Two-seat hook.** The J-36 and the Su-X command variant have two seats in reality, so in the game the player flies while an AI weapons officer in the next seat (its voice is heard over the intercom) manages drones and sensors. This gives the Chinese and Russian heavy jets better drone handling at the cost of agility, and makes the cockpit feel alive.
+**Two-seat hook.** The Monolith and the Harrow command variant have two seats, so the player flies while an AI weapons officer in the next seat (its voice is heard over the intercom) manages drones and sensors. This gives the Chinese and Russian heavy jets better drone handling at the cost of agility, and makes the cockpit feel alive.
 
 ### Drone wingmen (Collaborative Combat Aircraft)
 
-| Faction | Real-world basis | In-game drone types | Signature trait |
+| Faction | Real-world basis (research only, never named in the game) | In-game drone types (invented names) | Signature trait |
 | --- | --- | --- | --- |
 | USA | [CCA Increment 1: YFQ-42A (first flight Aug 2025) and YFQ-44A (Oct 2025)](https://www.airandspaceforces.com/anduril-cca-first-flight); [combat radius over 700 nautical miles](https://www.airandspaceforces.com/air-force-reveals-range-and-inventory-goals-for-f-47-ccas/) | Missile truck, decoy, sensor scout | Best AI autonomy; drones engage on their own under rules of engagement the player sets |
 | China | [GJ-11 stealth flying wing, shown training with the J-20](https://defence-blog.com/?p=87906); [FH-97A loyal wingman](https://www.eurasiantimes.com/?p=222976) | Swarm micro-drones, missile truck, stealth strike wing | Quantity: up to 6 drones, each fragile |
@@ -108,7 +111,7 @@ Unlockable variants: US F/A-XX naval fighter (shorter range, carrier campaign la
 
 ### Future factions (post-launch)
 
-New factions arrive as free updates, each with its own hero jet, drone family and campaign arc. The order follows how far each real program has progressed.
+New factions arrive as free updates, each with its own hero jet, drone family and campaign arc. The order follows how far each real program has progressed. The program column is background research only: in the game each faction, jet and drone gets an invented name.
 
 | Faction | Program | Public status (Nov 2026) | Planned playstyle |
 | --- | --- | --- | --- |
@@ -168,7 +171,7 @@ Every fight follows the same loop: detect, track, shoot from range, defend, and,
 ### Flight model
 
 - A simplified 6-degrees-of-freedom model with energy as the core resource. Speed and altitude are spent to turn and earned back by diving or using afterburner.
-- Tailless designs have lower drag and a lower radar signature, but need thrust vectoring and computer control to stay stable. In Full Manual mode, the J-50 and Su-X can do post-stall maneuvers (nose pointing, the "Cobra").
+- Tailless designs have lower drag and a lower radar signature, but need thrust vectoring and computer control to stay stable. In Full Manual mode, the Ronin and Harrow can do post-stall maneuvers (nose pointing, the "Cobra").
 - Adaptive engines: a two-mode throttle. **Range mode** saves fuel and cuts the heat signature; **Combat mode** gives more thrust but burns fuel and shows up on infrared sensors.
 - One shared physics model runs on every platform. Phones and Quest 2 run it at a lower simulation rate, which never changes the outcome (in multiplayer the host player's simulation is authoritative).
 
@@ -369,7 +372,7 @@ Launch on PC and phones together is the key gate. VR starts early as a small Que
 | --- | --- | --- | --- |
 | 1a. Foundations | Jan–Feb 2027 | SixthSky repo set up from the DataCenterMania template: Vite + TypeScript + three.js, Vitest, Playwright smoke test, GitHub Actions deploy, version.json update check, service worker, manifest, versioned save with export/import | An empty cockpit scene is live at alma92350.github.io/SixthSky/, installs as an app, works offline and auto-updates on a new push |
 | 1b. Flight prototype | Mar–Jun 2027 | Flight model, first-person cockpit, padlock view, helmet HUD, G-effects, touch + keyboard/mouse controls, Duel against one AI jet | Duel runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android; touch playtest scores 4 of 5 |
-| 1c. Vertical slice | Jul–Dec 2027 | F-47 vs J-50, sensors and stealth, weapons, first drone orders, peer-to-peer Duel by invite code / QR code, final-quality cockpit for one jet | Fun score 4 of 5; P2P connects on 80%+ of test home networks; legal sign-off on real designations |
+| 1c. Vertical slice | Jul–Dec 2027 | Warden vs Ronin, sensors and stealth, weapons, first drone orders, peer-to-peer Duel by invite code / QR code, final-quality cockpit for one jet | Fun score 4 of 5; P2P connects on 80%+ of test home networks; legal check that names and shapes do not resemble real aircraft |
 | 1d. Alpha | Jan–Jun 2028 | All 4 hero jets, drone families, Skirmish and Squadron Clash with bots, Academy, first campaign arc, save QR transfer | Content complete; all P0 requirements playable; save migrations tested |
 | 1e. Public beta | Jul–Dec 2028 | Open beta on the public link (and itch.io); balance from bot-vs-bot simulations and playtests; 3 graphics tiers; English + French | No faction above 55% in 10,000 simulated matches; 60 fps on target phones; no blocker bugs |
 | 1f. Release 1.0 | Q1 2029 | All three campaign arcs, polish, launch trailer | Lighthouse PWA checks pass; first playable under 10 s on 4G |
@@ -385,7 +388,7 @@ Team: one lead developer working with Claude, plus help as needed for 3D cockpit
 ### Phase 3: live operations and new factions (2030 onward)
 
 - A content season about every 10 weeks: maps, cosmetics, events.
-- New factions in order of real-world progress: GCAP first, then the US Navy F/A-XX with a naval campaign, then FCAS.
+- New factions in order of real-world progress of the programs that inspire them (GCAP, then the US Navy's carrier fighter with a naval campaign, then FCAS), each with invented names.
 
 ### VR in the browser avoids the Quest store deadline
 
@@ -423,11 +426,11 @@ Success means players come back for the dogfights, on both PC and phones. With n
 | iOS limits: no WebXR, gyro permission, memory caps | Medium | VR is Quest-only; permission tap in settings; texture budgets |
 | PC players dominate phone players in mixed lobbies | Medium | Host chooses touch-only or mixed lobbies |
 | Stealth model is confusing to new players | Medium | Clear track-confidence icons; Academy mission on detection |
-| Trademark use of real aircraft names | Medium | Legal review of names and aircraft likeness before the vertical slice, with fictional names as the fallback |
+| Trademark use of real aircraft names | Low (decided) | Fictional names only, generic shapes; a legal check of names and likeness before the vertical slice |
 | Political sensitivity of the US / China / Russia theme | Medium | Fictional 2038 setting, no real conflicts, respectful portrayal, all factions playable |
 | Motion sickness in VR | Medium | Comfort presets, steady 72+ fps, cockpit horizon line |
 | Ace Combat 8 and War Thunder Mobile hold the audience first | Medium | Differentiate on cockpit-only play, sixth-gen jets, drone command and free instant browser play |
-| Real programs change shape (e.g. J-36 nozzles changed between prototypes) | Low | Model jets as "2038 production" variants; update models with new builds |
+| Real programs change shape (e.g. nozzles changed between prototypes) | Low | Jets are fictional with generic shapes, so real changes need no update |
 | Quest 2 browser gets no new features after Horizon OS v2.13 | Low | Test on that version; Quest 3 and 3S are the main VR targets |
 
 ### Open questions
@@ -437,7 +440,7 @@ Decided on 2026-11-28:
 - Browser-only HTML/JS game with no backend, deployed from the SixthSky GitHub repo to alma92350.github.io/SixthSky/, on the DataCenterMania and IronVanguard model.
 - Installable from the browser, offline, auto-updating; progress kept in the browser with export/import.
 - Free to play; cosmetics only.
-- Real designations (F-47, J-36, J-50), subject to legal review.
+- Fictional names only for all aircraft (no real designations, program or manufacturer names), generic shapes (2026-11-29).
 - Air Superiority 8v8 waits for Phase 2, on all platforms.
 - Voice commands wait until on-device speech recognition works on each platform.
 - GCAP, FCAS and others become future factions.
@@ -445,8 +448,7 @@ Decided on 2026-11-28:
 
 Still open:
 
-- [ ] Russian jet name: keep the "Su-X" placeholder or adopt a real program label once one is public?
-- [ ] Order of future factions after launch: GCAP first, or the US Navy F/A-XX with the naval campaign?
+- [ ] Order of future factions after launch: the coalition inspired by GCAP first, or the carrier faction (Warden-N) with the naval campaign?
 - [ ] Cosmetic packs through signed unlock codes, or everything free with an optional donation link (DataCenterMania is free with no ads)?
 - [ ] Internet invites: strictly manual codes / QR, or also an optional third-party signaling service for one-click invites?
 - [ ] Also publish on itch.io, and later wrap the web app for app stores?

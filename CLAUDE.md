@@ -10,3 +10,4 @@
 - Storage access is always guarded (`src/core/storage.ts`).
 - Before pushing: `npm test` and `npm run build` must pass.
 - Aircraft numbers are gameplay values, never claimed as real performance. Models are generic shapes, not copies of real designs.
+- **No real names, ever** (owner decision, 2026-11-29, to avoid legal issues): no real aircraft names, designations (F-47, J-50…), program or manufacturer names in the game, its code identifiers, UI, saves or marketing. Use the invented names in `src/content/aircraft.ts` (Warden, Monolith, Ronin, Harrow, Warden-N). Real programs may appear only as background research in `docs/PRD.md`.
