@@ -1,16 +1,19 @@
 /**
- * A one-versus-one guns fight, run headless with a fixed step. Used by tests and bot-vs-bot balance runs
- * now, and by the Duel mode and the multiplayer host later. Deterministic: same seed, same fight.
+ * A one-versus-one fight with guns and missiles, advanced with a fixed step. The same `stepDuel` runs the
+ * Duel mode in the browser, headless tests and bot-vs-bot balance runs (and later the multiplayer host).
+ * Deterministic: same seed and same commands, same fight.
  */
 import { makeState, step, type Airframe, type FlightState } from '../flight/model';
 import { GUN, gunSolution, hitChance } from './gun';
-import { isAlive, makeFighter, type Fighter, type Pilot } from './fighter';
+import { hasLock, isAlive, makeFighter, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
+import { launchMissile, MISSILE, missilePos, missileVel, seekerSees, stepMissile, type Missile, type Side } from './missile';
 import { Rng } from './rng';
 
 export interface DuelSide {
   state: FlightState;
   airframe: Airframe;
   pilot: Pilot;
+  missiles?: number; // default MISSILE.perJet; 0 for a guns-only fight
 }
 
 export interface DuelConfig {
@@ -21,13 +24,51 @@ export interface DuelConfig {
   maxTime?: number; // default 120 s
 }
 
+export type DuelEvent =
+  | { type: 'gun-hit'; by: Side; hits: number }
+  | { type: 'launch'; by: Side }
+  | { type: 'missile-hit'; by: Side }
+  | { type: 'missile-miss'; by: Side }
+  | { type: 'kill'; by: Side; how: 'gun' | 'missile' | 'crash' };
+
 export interface DuelResult {
-  winner: 'a' | 'b' | null;
-  reason: 'guns' | 'crash' | 'timeout';
+  winner: Side | null;
+  reason: 'guns' | 'missile' | 'crash' | 'timeout';
   time: number;
   a: Fighter;
   b: Fighter;
-  hits: { a: number; b: number }; // rounds that hit, by shooter
+  hits: { a: number; b: number }; // gun rounds that hit, by shooter
+}
+
+/** Everything in a fight. Plain data plus the RNG, so it can be stepped anywhere. */
+export interface Duel {
+  t: number;
+  a: Fighter;
+  b: Fighter;
+  missiles: Missile[];
+  nextMissileId: number;
+  rng: Rng;
+  hits: { a: number; b: number };
+  /** Events of the last step only (for HUD and sound feedback). */
+  events: DuelEvent[];
+  result: DuelResult | null;
+  /** How the last damage was done to each side, to explain a kill. */
+  lastDamage: { a: 'gun' | 'missile' | null; b: 'gun' | 'missile' | null };
+}
+
+const other = (s: Side): Side => (s === 'a' ? 'b' : 'a');
+
+export function createDuel(seed: number, a: Fighter, b: Fighter): Duel {
+  return { t: 0, a, b, missiles: [], nextMissileId: 1, rng: new Rng(seed ^ 0x5eed), hits: { a: 0, b: 0 }, events: [], result: null, lastDamage: { a: null, b: null } };
+}
+
+/** What one side knows this step: enemy missiles coming at it, and its own still flying. */
+export function pilotContext(d: Duel, side: Side): PilotContext {
+  const live = d.missiles.filter((m) => !m.done);
+  return {
+    incoming: live.filter((m) => m.target === side && m.guided).map((m) => ({ pos: missilePos(m), vel: missileVel(m) })),
+    ownMissilesInFlight: live.filter((m) => m.owner === side).length,
+  };
 }
 
 /** Fires one fighter's gun for a step: whole rounds at the gun's rate, each hit rolled on the RNG. */
@@ -51,34 +92,70 @@ export function fireGun(shooter: Fighter, target: Fighter, firing: boolean, dt: 
   return hits;
 }
 
+/** Seeker tracking and missile launch for one side. */
+function weapons(d: Duel, side: Side, cmd: Command, dt: number): void {
+  const me = d[side];
+  const enemy = d[other(side)];
+  me.missileCooldown = Math.max(0, me.missileCooldown - dt);
+  me.lockTime = seekerSees(me.state, enemy.state, cmd.cue) ? me.lockTime + dt : 0;
+  if (cmd.fireMissile && hasLock(me) && me.missiles > 0 && me.missileCooldown === 0) {
+    d.missiles.push(launchMissile(d.nextMissileId++, side, other(side), me.state));
+    me.missiles -= 1;
+    me.missileCooldown = MISSILE.cooldown;
+    d.events.push({ type: 'launch', by: side });
+  }
+  const hits = fireGun(me, enemy, cmd.fire, dt, d.rng);
+  if (hits > 0) {
+    d.hits[side] += hits;
+    d.lastDamage[other(side)] = 'gun';
+    d.events.push({ type: 'gun-hit', by: side, hits });
+  }
+}
+
+/** Advances the whole fight by one step. Does nothing once there is a result. */
+export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): void {
+  d.events = [];
+  if (d.result) return;
+  // Both sides act on the same snapshot, then everything moves: neither side gets to react first.
+  weapons(d, 'a', cmdA, dt);
+  weapons(d, 'b', cmdB, dt);
+  d.a.state = step(d.a.state, cmdA.input, dt, d.a.airframe);
+  d.b.state = step(d.b.state, cmdB.input, dt, d.b.airframe);
+  for (const m of d.missiles) {
+    if (m.done) continue;
+    const target = d[m.target];
+    if (stepMissile(m, target.state, dt)) {
+      target.health = Math.max(0, target.health - MISSILE.damage);
+      d.lastDamage[m.target] = 'missile';
+      d.events.push({ type: 'missile-hit', by: m.owner });
+    } else if (m.done) d.events.push({ type: 'missile-miss', by: m.owner });
+  }
+  d.missiles = d.missiles.filter((m) => !m.done);
+  d.t += dt;
+
+  const aliveA = isAlive(d.a);
+  const aliveB = isAlive(d.b);
+  if (aliveA && aliveB) return;
+  const loser: Side = aliveA ? 'b' : 'a';
+  const how = d[loser].state.crashed && d[loser].health > 0 ? 'crash' : (d.lastDamage[loser] ?? 'crash');
+  const winner: Side | null = aliveA === aliveB ? null : other(loser);
+  if (winner) d.events.push({ type: 'kill', by: winner, how });
+  d.result = { winner, reason: how === 'gun' ? 'guns' : how, time: d.t, a: d.a, b: d.b, hits: d.hits };
+}
+
+/** Runs a whole fight headless with two pilots. */
 export function runDuel(cfg: DuelConfig): DuelResult {
   const dt = cfg.dt ?? 1 / 60;
   const maxTime = cfg.maxTime ?? 120;
-  const rng = new Rng(cfg.seed ^ 0x5eed);
-  const a = makeFighter(cfg.a.state, cfg.a.airframe);
-  const b = makeFighter(cfg.b.state, cfg.b.airframe);
-  const hits = { a: 0, b: 0 };
-  let t = 0;
-
-  while (t < maxTime) {
-    // Both pilots decide from the same snapshot, then both jets move: neither side gets to react first.
-    const ca = cfg.a.pilot.decide(a, b, dt);
-    const cb = cfg.b.pilot.decide(b, a, dt);
-    hits.a += fireGun(a, b, ca.fire, dt, rng);
-    hits.b += fireGun(b, a, cb.fire, dt, rng);
-    a.state = step(a.state, ca.input, dt, a.airframe);
-    b.state = step(b.state, cb.input, dt, b.airframe);
-    t += dt;
-
-    const aliveA = isAlive(a);
-    const aliveB = isAlive(b);
-    if (!aliveA || !aliveB) {
-      const reason = (aliveA ? b : a).state.crashed ? 'crash' : 'guns';
-      const winner = aliveA === aliveB ? null : aliveA ? 'a' : 'b';
-      return { winner, reason, time: t, a, b, hits };
-    }
+  const fighter = (s: DuelSide): Fighter => ({ ...makeFighter(s.state, s.airframe), missiles: s.missiles ?? MISSILE.perJet });
+  const d = createDuel(cfg.seed, fighter(cfg.a), fighter(cfg.b));
+  while (d.t < maxTime) {
+    const ca = cfg.a.pilot.decide(d.a, d.b, dt, pilotContext(d, 'a'));
+    const cb = cfg.b.pilot.decide(d.b, d.a, dt, pilotContext(d, 'b'));
+    stepDuel(d, ca, cb, dt);
+    if (d.result) return d.result;
   }
-  return { winner: null, reason: 'timeout', time: t, a, b, hits };
+  return { winner: null, reason: 'timeout', time: d.t, a: d.a, b: d.b, hits: d.hits };
 }
 
 /** A scripted target: flies straight and level (auto-trimmed) at a fixed throttle. */

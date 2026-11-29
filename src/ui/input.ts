@@ -3,6 +3,7 @@ import type { FlightInput } from '../flight/model';
 /**
  * One input state fed by keyboard, touch (left-thumb stick + right-side throttle) and gamepads.
  * Keyboard: S / ↓ pull, W / ↑ push, A D / ← → roll, Shift / Ctrl throttle up / down.
+ * Weapons: hold F (or FIRE, or gamepad A) for the gun; press R (or MSL, or gamepad B) to launch a missile.
  * View: hold Space (or the PADLOCK button, or R3) to lock the head onto the threat;
  * drag with the mouse or a finger (or the right stick) to look around.
  */
@@ -21,6 +22,10 @@ export class Controls {
   private lookPointer = { id: -1, x: 0, y: 0 };
   private stickLooking = false;
   private padLocked = false;
+  private gunTouch = false;
+  private padGun = false;
+  private missileQueued = false;
+  private padMissileWas = false;
 
   constructor(
     private readonly stickEl: HTMLElement,
@@ -28,8 +33,11 @@ export class Controls {
     private readonly throttleEl: HTMLInputElement,
     lookEl: HTMLElement,
     padlockBtn: HTMLElement,
+    fireBtn: HTMLElement,
+    missileBtn: HTMLElement,
   ) {
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyR' && !e.repeat) this.missileQueued = true;
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
@@ -74,10 +82,35 @@ export class Controls {
     lookEl.addEventListener('pointerup', endLook);
     lookEl.addEventListener('pointercancel', endLook);
 
+    fireBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.gunTouch = true;
+      fireBtn.setPointerCapture(e.pointerId);
+    });
+    const stopGun = () => (this.gunTouch = false);
+    fireBtn.addEventListener('pointerup', stopGun);
+    fireBtn.addEventListener('pointercancel', stopGun);
+    missileBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.missileQueued = true;
+    });
+
     padlockBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.padlockLatched = !this.padlockLatched;
     });
+  }
+
+  /** True while the gun trigger is held. */
+  get gun(): boolean {
+    return this.keys.has('KeyF') || this.gunTouch || this.padGun;
+  }
+
+  /** True once per missile press (keyboard, button or gamepad); resets when read. */
+  takeMissile(): boolean {
+    const q = this.missileQueued;
+    this.missileQueued = false;
+    return q;
   }
 
   /** True while the head should chase the threat: Space held, the PADLOCK button latched, or R3 held. */
@@ -100,6 +133,8 @@ export class Controls {
   /** Forget view state (new flight, back to the menu). */
   resetView(): void {
     this.padlockLatched = false;
+    this.missileQueued = false;
+    this.gunTouch = false;
     this.look = { yaw: 0, pitch: 0 };
     this.lookPointer = { id: -1, x: 0, y: 0 };
   }
@@ -120,6 +155,7 @@ export class Controls {
     if (!pad) {
       this.stickLooking = false;
       this.padLocked = false;
+      this.padGun = false;
     }
     if (pad) {
       const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
@@ -136,6 +172,10 @@ export class Controls {
       this.look.yaw += rx * LOOK_STICK_RATE * dt;
       this.look.pitch -= ry * LOOK_STICK_RATE * dt;
       this.padLocked = pad.buttons[11]?.pressed ?? false;
+      this.padGun = pad.buttons[0]?.pressed ?? false;
+      const missileBtnDown = pad.buttons[1]?.pressed ?? false;
+      if (missileBtnDown && !this.padMissileWas) this.missileQueued = true;
+      this.padMissileWas = missileBtnDown;
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
       if (rt || lt) this.state.throttle = Math.max(0, Math.min(1, this.state.throttle + (rt - lt) * dt * 0.6));

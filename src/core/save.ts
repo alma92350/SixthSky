@@ -5,7 +5,7 @@ import { defaultStore, readKey, writeKey, type KeyValueStore } from './storage';
  * Bump SAVE_VERSION whenever the shape changes, and add a migration below:
  * an old save must always load in a new build (tested in tests/save.test.ts).
  */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_KEY = 'sixthsky.save';
 const EXPORT_TAG = 'sixthsky-save';
 
@@ -25,7 +25,7 @@ export interface SaveData {
     quality: Quality;
     reducedMotion: boolean;
   };
-  stats: { flights: number; flightSeconds: number; lastExportAt: string | null };
+  stats: { flights: number; flightSeconds: number; lastExportAt: string | null; duelsWon: number; duelsLost: number };
 }
 
 export function newSave(now: Date = new Date()): SaveData {
@@ -37,14 +37,22 @@ export function newSave(now: Date = new Date()): SaveData {
     pilot: { callsign: 'Rookie', level: 1, xp: 0 },
     unlocks: ['f-47'],
     settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false },
-    stats: { flights: 0, flightSeconds: 0, lastExportAt: null },
+    stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0 },
   };
 }
 
 type AnyRecord = Record<string, unknown>;
 
-/** migrations[n] upgrades a save from version n to n + 1. None yet: v1 is the first format. */
-const migrations: Record<number, (d: AnyRecord) => void> = {};
+/** migrations[n] upgrades a save from version n to n + 1. */
+const migrations: Record<number, (d: AnyRecord) => void> = {
+  // v1 -> v2: Duel results (stage 1b, backlog item 5).
+  1: (d) => {
+    const stats = (d.stats && typeof d.stats === 'object' ? d.stats : {}) as AnyRecord;
+    stats.duelsWon = typeof stats.duelsWon === 'number' ? stats.duelsWon : 0;
+    stats.duelsLost = typeof stats.duelsLost === 'number' ? stats.duelsLost : 0;
+    d.stats = stats;
+  },
+};
 
 export type LoadResult = { ok: true; save: SaveData } | { ok: false; reason: 'empty' | 'corrupt' | 'future' | 'not-a-save' };
 

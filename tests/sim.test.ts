@@ -1,7 +1,8 @@
-import { F47_GAME, J50_GAME, makeState } from '../src/flight/model';
+import { F47_GAME, J50_GAME, makeState, step } from '../src/flight/model';
 import { Bot, BOT_ROOKIE, chooseMode } from '../src/sim/bot';
-import { DUEL_STARTS, fireGun, runDuel, straightFlier } from '../src/sim/duel';
-import { makeFighter } from '../src/sim/fighter';
+import { createDuel, DUEL_STARTS, fireGun, pilotContext, runDuel, stepDuel, straightFlier } from '../src/sim/duel';
+import { hasLock, makeFighter, type Pilot } from '../src/sim/fighter';
+import { launchMissile, MISSILE, seekerSees, stepMissile } from '../src/sim/missile';
 import { GUN, gunSolution, hitChance } from '../src/sim/gun';
 import { Rng } from '../src/sim/rng';
 
@@ -93,7 +94,7 @@ describe('duel', () => {
   it('a bot wins a guns-only duel against a scripted straight flier, from several seeds', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const st = DUEL_STARTS.offsetBehind();
-      const r = runDuel({ seed, maxTime: 90, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed) }, b: { state: st.b, airframe: F47_GAME, pilot: straightFlier() } });
+      const r = runDuel({ seed, maxTime: 90, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed), missiles: 0 }, b: { state: st.b, airframe: F47_GAME, pilot: straightFlier() } });
       expect(r.winner).toBe('a');
       expect(r.reason).toBe('guns');
       expect(r.b.health).toBe(0);
@@ -121,5 +122,107 @@ describe('duel', () => {
       const r = runDuel({ seed, maxTime: 150, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed * 7) }, b: { state: st.b, airframe: J50_GAME, pilot: new Bot(seed * 13) } });
       expect(r.reason).not.toBe('crash');
     }
+  });
+});
+
+describe('missile', () => {
+  const shooterAt = (z: number) => makeState({ z, speed: 260, alpha: 0 });
+
+  it('sees a target near the nose or near where the helmet looks, within the off-boresight limit and range', () => {
+    const me = makeState({ alpha: 0 });
+    expect(seekerSees(me, makeState({ z: -2000 }))).toBe(true); // dead ahead
+    const off50 = makeState({ x: 2000 * Math.sin(0.87), z: -2000 * Math.cos(0.87) }); // 50 degrees right
+    expect(seekerSees(me, off50)).toBe(false); // outside the nose cone
+    expect(seekerSees(me, off50, { x: Math.sin(0.87), y: 0, z: -Math.cos(0.87) })).toBe(true); // helmet-cued
+    const off80 = makeState({ x: 2000 * Math.sin(1.4), z: -2000 * Math.cos(1.4) });
+    expect(seekerSees(me, off80, { x: Math.sin(1.4), y: 0, z: -Math.cos(1.4) })).toBe(false); // beyond the seeker's gimbal
+    expect(seekerSees(me, makeState({ z: -100 }))).toBe(false); // too close
+    expect(seekerSees(me, makeState({ z: -6000 }))).toBe(false); // too far
+  });
+
+  it('needs a held lock before it launches, then counts down missiles and cools down', () => {
+    const d = createDuel(1, makeFighter(shooterAt(2000), F47_GAME), makeFighter(makeState({ speed: 240 }), F47_GAME));
+    const fly = { pitch: 0, roll: 0, throttle: 0.7, assist: 'assisted' as const };
+    stepDuel(d, { input: fly, fire: false, fireMissile: true }, { input: fly, fire: false }, 1 / 60);
+    expect(d.missiles.length).toBe(0); // no lock yet
+    for (let i = 0; i < 60; i++) stepDuel(d, { input: fly, fire: false }, { input: fly, fire: false }, 1 / 60);
+    expect(hasLock(d.a)).toBe(true);
+    stepDuel(d, { input: fly, fire: false, fireMissile: true }, { input: fly, fire: false }, 1 / 60);
+    expect(d.missiles.length).toBe(1);
+    expect(d.a.missiles).toBe(MISSILE.perJet - 1);
+    stepDuel(d, { input: fly, fire: false, fireMissile: true }, { input: fly, fire: false }, 1 / 60);
+    expect(d.missiles.length).toBe(1); // cooling down
+  });
+
+  it('hits a straight flier from 2 km behind, and a hit cripples rather than kills', () => {
+    let target = makeState({ speed: 230 });
+    const m = launchMissile(1, 'a', 'b', shooterAt(2000));
+    let hit = false;
+    for (let t = 0; t < 12 && !m.done; t += 1 / 120) {
+      target = step(target, { pitch: 0, roll: 0, throttle: 0.7, assist: 'assisted' }, 1 / 120);
+      hit = stepMissile(m, target, 1 / 120) || hit;
+    }
+    expect(hit).toBe(true);
+    expect(MISSILE.damage).toBeLessThan(100);
+  });
+
+  it('runs out of energy chasing a target that runs from long range', () => {
+    let target = makeState({ speed: 400 });
+    const m = launchMissile(1, 'a', 'b', shooterAt(4400));
+    let hit = false;
+    for (let t = 0; t < 15 && !m.done; t += 1 / 120) {
+      target = step(target, { pitch: 0, roll: 0, throttle: 1, assist: 'assisted' }, 1 / 120);
+      hit = stepMissile(m, target, 1 / 120) || hit;
+    }
+    expect(hit).toBe(false);
+    expect(m.done).toBe(true);
+  });
+
+  it('a bot defeats a 3 km rear shot by running instead of turning', () => {
+    const shooter: Pilot = { decide: (self) => ({ input: { pitch: 0, roll: 0, throttle: 0.8, assist: 'assisted' }, fire: false, fireMissile: hasLock(self) }) };
+    for (const seed of [1, 2, 3]) {
+      const r = runDuel({ seed, maxTime: 25, a: { state: shooterAt(3000), airframe: F47_GAME, pilot: shooter, missiles: 1 }, b: { state: makeState({ speed: 240 }), airframe: F47_GAME, pilot: new Bot(seed) } });
+      expect(r.b.health).toBe(100);
+      expect(r.a.missiles).toBe(0); // it was fired
+    }
+  });
+
+  it('the bot does not take head-on missile shots', () => {
+    const bot = new Bot(1);
+    const me = makeFighter(makeState({ z: 3000 }), F47_GAME);
+    const headOn = makeFighter(makeState({ heading: Math.PI }), F47_GAME); // coming at me
+    me.lockTime = 5; // pretend it already has a lock
+    expect(bot.decide(me, headOn, 1 / 60).fireMissile).toBe(false);
+    const runningAway = makeFighter(makeState({ heading: 0 }), F47_GAME);
+    expect(new Bot(1).decide({ ...me }, runningAway, 1 / 60).fireMissile).toBe(true);
+  });
+});
+
+describe('duel loop', () => {
+  it('ends with a winner, a reason and a kill event', () => {
+    const st = DUEL_STARTS.offsetBehind();
+    const d = createDuel(4, makeFighter(st.a, F47_GAME), makeFighter(st.b, F47_GAME));
+    const bot = new Bot(4);
+    const target = straightFlier();
+    const kills: string[] = [];
+    while (!d.result && d.t < 90) {
+      stepDuel(d, bot.decide(d.a, d.b, 1 / 60, pilotContext(d, 'a')), target.decide(d.b, d.a, 1 / 60), 1 / 60);
+      for (const e of d.events) if (e.type === 'kill') kills.push(`${e.by}:${e.how}`);
+    }
+    expect(d.result?.winner).toBe('a');
+    expect(['guns', 'missile']).toContain(d.result?.reason);
+    expect(kills).toEqual([`a:${d.result?.reason === 'guns' ? 'gun' : 'missile'}`]);
+    // Nothing moves once there is a result.
+    const frozen = d.b.state;
+    stepDuel(d, { input: { pitch: 1, roll: 0, throttle: 1 }, fire: true }, { input: { pitch: 1, roll: 0, throttle: 1 }, fire: true }, 1 / 60);
+    expect(d.b.state).toBe(frozen);
+  });
+
+  it('a crash ends the duel and the other side wins', () => {
+    const d = createDuel(1, makeFighter(makeState({ y: 60, pitch: -0.5 }), F47_GAME), makeFighter(makeState({ z: -5000 }), F47_GAME));
+    const dive = { input: { pitch: 0, roll: 0, throttle: 1 }, fire: false };
+    const cruise = { input: { pitch: 0, roll: 0, throttle: 0.6, assist: 'assisted' as const }, fire: false };
+    while (!d.result && d.t < 10) stepDuel(d, dive, cruise, 1 / 60);
+    expect(d.result).toMatchObject({ winner: 'b', reason: 'crash' });
   });
 });

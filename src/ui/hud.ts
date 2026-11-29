@@ -7,7 +7,32 @@ export type PadlockStatus = 'off' | 'locked' | 'out';
 
 const ASSIST_LABEL: Record<AssistLevel, string> = { assisted: 'ASSIST', standard: 'STD', manual: 'MANUAL' };
 
-/** Helmet-display layer drawn as HTML over the canvas: flight data, bogey box, G effects. */
+type ScreenPoint = { x: number; y: number };
+
+/** Everything the helmet display shows in one frame. */
+export interface HudFrame {
+  flight: FlightState;
+  throttle: number;
+  assist: AssistLevel;
+  /** Target box position, range (m) and the enemy's remaining health; null when off screen. */
+  bogey: (ScreenPoint & { dist: number; health: number }) | null;
+  fpm: ScreenPoint | null;
+  padlock: PadlockStatus;
+  /** Lead-computing gun pipper, shown inside gun range; null otherwise. */
+  pipper: ScreenPoint | null;
+  health: number;
+  ammo: number;
+  missiles: number;
+  /** Missile seeker: 'none', 'tracking' (building a lock) or 'locked'. */
+  seeker: 'none' | 'tracking' | 'locked';
+  /** An enemy missile is in the air toward us. */
+  missileWarning: boolean;
+  /** Our rounds hit this frame / we were hit this frame. */
+  scoredHit: boolean;
+  tookHit: boolean;
+}
+
+/** Helmet-display layer drawn as HTML over the canvas: flight data, target box, weapons, warnings, G effects. */
 export class Hud {
   private readonly speed = byId('hud-speed');
   private readonly alt = byId('hud-alt');
@@ -20,48 +45,66 @@ export class Hud {
   private readonly mode = byId('hud-assist');
   private readonly warn = byId('hud-warn');
   private readonly padlockLabel = byId('hud-padlock');
+  private readonly pipper = byId('hud-pipper');
+  private readonly weapons = byId('hud-weapons');
+  private readonly hp = byId('hud-hp');
+  private readonly mwarn = byId('hud-mwarn');
   private readonly vignette = byId('vignette');
+  private hitFlash = 0; // frames left of the "hit" flash on the target box
+  private damage = 0; // red flash when we are hit, decays
   reducedMotion = false;
 
-  update(
-    s: FlightState,
-    throttle: number,
-    bogey: { x: number; y: number; dist: number } | null,
-    assist: AssistLevel,
-    fpm: { x: number; y: number } | null,
-    padlock: PadlockStatus,
-  ): void {
+  update(f: HudFrame, dt: number): void {
+    const s = f.flight;
     this.speed.textContent = `${Math.round(s.speed * KNOTS)}`;
     this.alt.textContent = `${Math.round(s.y * FEET).toLocaleString('en-US')}`;
     this.g.textContent = `${s.gLoad.toFixed(1)} G`;
     this.hdg.textContent = String(Math.round((attitude(s).heading * 180) / Math.PI) % 360).padStart(3, '0');
-    this.thr.textContent = throttle > 0.95 ? 'AB' : `${Math.round(throttle * 100)}%`;
+    this.thr.textContent = f.throttle > 0.95 ? 'AB' : `${Math.round(f.throttle * 100)}%`;
     this.aoa.textContent = `α ${Math.round((s.alpha * 180) / Math.PI)}°`;
-    this.mode.textContent = ASSIST_LABEL[assist];
+    this.mode.textContent = ASSIST_LABEL[f.assist];
     this.warn.hidden = !s.stalled;
-    this.padlockLabel.hidden = padlock === 'off';
-    this.padlockLabel.classList.toggle('out', padlock === 'out');
-    this.padlockLabel.textContent = padlock === 'out' ? 'PADLOCK · TARGET OUT OF VIEW' : 'PADLOCK';
-    this.box.classList.toggle('locked', padlock === 'locked');
+    this.padlockLabel.hidden = f.padlock === 'off';
+    this.padlockLabel.classList.toggle('out', f.padlock === 'out');
+    this.padlockLabel.textContent = f.padlock === 'out' ? 'PADLOCK · TARGET OUT OF VIEW' : 'PADLOCK';
 
-    // Flight-path marker: where the jet is going, which is not where the nose points once angle of attack builds.
-    if (fpm) {
-      this.fpm.hidden = false;
-      this.fpm.style.transform = `translate(${fpm.x}px, ${fpm.y}px)`;
-    } else this.fpm.hidden = true;
+    this.weapons.textContent = `GUN ${f.ammo} · MSL ${f.missiles}${f.seeker === 'locked' ? ' · LOCK' : ''}`;
+    this.hp.textContent = `HP ${Math.ceil(f.health)}`;
+    this.hp.classList.toggle('low', f.health <= 40);
+    this.mwarn.hidden = !f.missileWarning;
 
-    if (bogey) {
+    place(this.fpm, f.fpm);
+    place(this.pipper, f.pipper);
+
+    if (f.scoredHit) this.hitFlash = 6;
+    else if (this.hitFlash > 0) this.hitFlash -= 1;
+    if (f.bogey) {
       this.box.hidden = false;
-      this.box.style.transform = `translate(${bogey.x - 18}px, ${bogey.y - 18}px)`;
-      this.box.dataset.dist = `${(bogey.dist / 1852).toFixed(1)} nm`;
+      this.box.style.transform = `translate(${f.bogey.x - 18}px, ${f.bogey.y - 18}px)`;
+      const hpText = f.bogey.health < 100 ? ` · ${Math.ceil(f.bogey.health)}%` : '';
+      this.box.dataset.dist = `${(f.bogey.dist / 1852).toFixed(1)} nm${hpText}`;
     } else this.box.hidden = true;
+    this.box.classList.toggle('locked', f.padlock === 'locked');
+    this.box.classList.toggle('tracking', f.seeker === 'tracking');
+    this.box.classList.toggle('msl-lock', f.seeker === 'locked');
+    this.box.classList.toggle('hit', this.hitFlash > 0);
 
-    // Grey-out and tunnel vision above 5 G, red-out below -2 G.
+    if (f.tookHit) this.damage = 1;
+    else this.damage = Math.max(0, this.damage - dt * 2.5);
+
+    // Grey-out and tunnel vision above 5 G, red-out below -2 G, and a red flash when hit.
     const grey = Math.max(0, Math.min(1, (s.gLoad - 5) / 4));
     const red = Math.max(0, Math.min(1, (-s.gLoad - 2) / 1));
     this.vignette.style.setProperty('--grey', String(this.reducedMotion ? grey * 0.5 : grey));
-    this.vignette.style.setProperty('--red', String(red));
+    this.vignette.style.setProperty('--red', String(Math.max(red, this.damage * (this.reducedMotion ? 0.4 : 0.8))));
   }
+}
+
+function place(el: HTMLElement, p: ScreenPoint | null): void {
+  if (p) {
+    el.hidden = false;
+    el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  } else el.hidden = true;
 }
 
 function byId(id: string): HTMLElement {

@@ -71,9 +71,43 @@ for (const [name, ctxOpts] of [
     await page.screenshot({ path: `${outDir}/${name}-freelook.png` });
     await page.mouse.up();
   }
+  // Gun: holding the trigger spends rounds (F on desktop, the FIRE button on phones).
+  const ammoOf = async () => Number((await page.locator('#hud-weapons').textContent()).match(/GUN (\d+)/)[1]);
+  const before = await ammoOf();
+  if (name === 'desktop') {
+    await page.keyboard.down('KeyF');
+    await page.waitForTimeout(400);
+    await page.keyboard.up('KeyF');
+  } else {
+    const fb = await page.locator('#fire').boundingBox();
+    await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(100);
+  check((await ammoOf()) < before, `${name}: holding the trigger fires the gun (${before} -> ${await ammoOf()})`);
+
   await page.click('#pause');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
   check(saved?.stats?.flights === 1, `${name}: flight banked into the save`);
+
+  // Duel loop: fly into the sea, see the result screen, go back to the menu; the loss is saved.
+  if (name === 'desktop') {
+    await page.click('#fly');
+    await page.keyboard.down('KeyW');
+    await page.keyboard.down('ShiftLeft');
+    await page.locator('#result').waitFor({ state: 'visible', timeout: 60000 });
+    await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
+    const title = await page.locator('#result-title').textContent();
+    check(title === 'CRASHED' || title === 'SHOT DOWN', `${name}: result screen after the fight ends (${title})`);
+    await page.screenshot({ path: `${outDir}/${name}-result.png` });
+    await page.click('#to-menu');
+    check(await page.locator('#fly').isVisible(), `${name}: back to the menu from the result screen`);
+    const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
+    check(after?.stats?.duelsLost === 1 && after?.version === 2, `${name}: the lost duel is saved (save v2)`);
+  }
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();
 }

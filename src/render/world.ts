@@ -26,6 +26,9 @@ export class World {
   private readonly tmpB = new THREE.Vector3();
   private readonly tmpC = new THREE.Vector3();
   private readonly pathDir = new THREE.Vector3(0, 0, -1);
+  private readonly missileMeshes: THREE.Object3D[] = [];
+  private readonly blast = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }));
+  private blastAge = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -45,6 +48,8 @@ export class World {
 
     this.addIslands();
     this.addClouds();
+    this.blast.visible = false;
+    this.scene.add(this.blast);
     this.bogey = this.makeJet(0x6b6f76);
     this.scene.add(this.bogey);
     this.head.add(this.camera);
@@ -103,9 +108,52 @@ export class World {
 
   /** Screen position (pixels) of the flight-path marker: where the jet is actually going. Null when behind the camera. */
   pathOnScreen(w: number, h: number): { x: number; y: number } | null {
-    this.tmpA.copy(this.eye).addScaledVector(this.pathDir, 1000).project(this.camera);
+    return this.dirOnScreen(this.pathDir, w, h);
+  }
+
+  /** Screen position (pixels) of a world direction seen from the eye, or null when behind the camera. */
+  dirOnScreen(dir: { x: number; y: number; z: number }, w: number, h: number): { x: number; y: number } | null {
+    this.tmpA.set(dir.x, dir.y, dir.z).multiplyScalar(1000).add(this.eye).project(this.camera);
     if (this.tmpA.z > 1) return null;
     return { x: ((this.tmpA.x + 1) / 2) * w, y: ((1 - this.tmpA.y) / 2) * h };
+  }
+
+  /** Shows the missiles in flight (a pool of meshes, reused frame to frame). */
+  setMissiles(list: readonly { x: number; y: number; z: number; vx: number; vy: number; vz: number }[]): void {
+    while (this.missileMeshes.length < list.length) {
+      const m = this.makeMissile();
+      this.missileMeshes.push(m);
+      this.scene.add(m);
+    }
+    this.missileMeshes.forEach((mesh, i) => {
+      const m = list[i];
+      mesh.visible = !!m;
+      if (!m) return;
+      mesh.position.set(m.x, m.y, m.z);
+      this.tmpA.set(m.x + m.vx, m.y + m.vy, m.z + m.vz);
+      mesh.lookAt(this.tmpA);
+    });
+  }
+
+  /** A fireball where a jet was destroyed; it grows and fades over a second. */
+  explode(at: { x: number; y: number; z: number }): void {
+    this.blast.position.set(at.x, at.y, at.z);
+    this.blast.visible = true;
+    this.blastAge = 0;
+  }
+
+  setBogeyVisible(visible: boolean): void {
+    this.bogey.visible = visible;
+  }
+
+  /** Advances short-lived effects (explosion). */
+  tickEffects(dt: number): void {
+    if (!this.blast.visible) return;
+    this.blastAge += dt;
+    const k = this.blastAge / 1.2;
+    this.blast.scale.setScalar(10 + k * 60);
+    (this.blast.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 * (1 - k));
+    if (k >= 1) this.blast.visible = false;
   }
 
   /** Screen position (pixels) of the bogey, or null when behind the camera. */
@@ -148,6 +196,19 @@ export class World {
       c.position.set((rnd() - 0.5) * 70000, 1800 + rnd() * 3500, (rnd() - 0.5) * 70000);
       this.scene.add(c);
     }
+  }
+
+  /** A missile: white body with a bright motor glow at the tail, scaled up so it can be followed by eye. */
+  private makeMissile(): THREE.Object3D {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 3, 6), new THREE.MeshBasicMaterial({ color: 0xf2f2f2 }));
+    body.rotation.x = Math.PI / 2; // along z
+    g.add(body);
+    const glow = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 0), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
+    glow.position.z = -1.8; // lookAt points +z at the target, so the tail is at -z
+    g.add(glow);
+    g.scale.setScalar(4);
+    return g;
   }
 
   /** A generic tailless delta, not a copy of any real aircraft's shape. */

@@ -44,3 +44,14 @@ export function hitChance(range: number, error: number): number {
   if (error > 3 * cone) return 0;
   return Math.exp(-((error / cone) ** 2));
 }
+
+/**
+ * Where the target must sit on the screen for the bullets to hit: the lead-computing pipper.
+ * Bullets hit when the nose covers the lead point, so the target has to appear offset from the nose by
+ * (target direction - lead direction). Returns a world unit vector from the shooter's eye.
+ */
+export function pipperDirection(shooter: FlightState, target: FlightState): V3 {
+  const sol = gunSolution(shooter, target);
+  const toTarget = unit(sub(positionOf(target), positionOf(shooter)));
+  return unit(add(noseOf(shooter), sub(toTarget, sol.leadDir)));
+}
