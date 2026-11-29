@@ -46,6 +46,20 @@ try {
   await page.waitForTimeout(200);
   check((await stats()).roll > 0.5, 'right thumbstick rolls right');
   await pad('right', "c.updateAxes('thumbstick', 0, 0)");
+  // Grab the stick: hold the right grip and tilt the controller's top back (a pull).
+  await pad('right', "c.updateButtonValue('squeeze', 1)");
+  await page.waitForTimeout(200);
+  await pad('right', "const a = 0.4; c.quaternion.set(Math.sin(a / 2), 0, 0, Math.cos(a / 2))");
+  await page.waitForTimeout(300);
+  check((await stats()).pitch > 0.5, 'grabbing the stick and tilting it back pulls');
+  const thr1 = (await stats()).throttle;
+  await pad('right', "c.updateAxes('thumbstick', 0, 1)");
+  await page.waitForTimeout(600);
+  await pad('right', "c.updateAxes('thumbstick', 0, 0)");
+  check((await stats()).throttle < thr1 - 0.1, 'while grabbing, the right thumbstick sets the throttle');
+  await pad('right', "c.updateButtonValue('squeeze', 0); c.quaternion.set(0, 0, 0, 1)");
+  await page.waitForTimeout(300);
+  check(Math.abs((await stats()).pitch) < 0.05, 'letting go centres the stick');
   const radar0 = (await stats()).radarOn;
   await pad('left', "c.updateButtonValue('x-button', 1)");
   await page.waitForTimeout(200);

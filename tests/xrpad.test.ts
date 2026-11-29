@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { nextDroneOrder, XrPadReader, type PadSnapshot } from '../src/ui/xrpad';
+import { grabDeflection, GRAB, nextDroneOrder, prevDroneOrder, XrPadReader, type PadSnapshot, type Quat } from '../src/ui/xrpad';
 
 /** An xr-standard controller: buttons 0 trigger, 1 grip, 3 stick click, 4 A/X, 5 B/Y; axes 2-3 thumbstick. */
-const pad = (o: { stick?: [number, number]; pressed?: number[] } = {}): PadSnapshot => ({
+const pad = (o: { stick?: [number, number]; pressed?: number[]; q?: Quat } = {}): PadSnapshot => ({
+  orientation: o.q ?? null,
   axes: [0, 0, o.stick?.[0] ?? 0, o.stick?.[1] ?? 0],
   buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: !!o.pressed?.includes(i), value: o.pressed?.includes(i) ? 1 : 0 })),
 });
@@ -25,12 +26,12 @@ describe('VR controllers', () => {
     expect(new XrPadReader().read(pad({ stick: [0, -1] }), pad()).throttleRate).toBeCloseTo(1);
   });
 
-  it('triggers are held actions: right gun, left (or right grip) countermeasures', () => {
+  it('triggers are held actions: right gun, left trigger (or right thumbstick click) countermeasures', () => {
     const rd = new XrPadReader();
     const a = rd.read(pad({ pressed: [0] }), pad({ pressed: [0] }));
     expect(a.gun).toBe(true);
     expect(a.flare).toBe(true);
-    expect(rd.read(pad(), pad({ pressed: [1] })).flare).toBe(true);
+    expect(rd.read(pad(), pad({ pressed: [3] })).flare).toBe(true);
   });
 
   it('buttons fire once per press, not every frame they are held', () => {
@@ -49,9 +50,60 @@ describe('VR controllers', () => {
     expect(r.throttleRate).toBe(0);
   });
 
-  it('Y steps through the drone orders and wraps', () => {
+  it('Y steps through the drone orders and wraps, both ways', () => {
     expect(nextDroneOrder('attack')).toBe('screen');
     expect(nextDroneOrder('rejoin')).toBe('attack');
     expect(nextDroneOrder('unknown')).toBe('attack');
+    expect(prevDroneOrder('screen')).toBe('attack');
+    expect(prevDroneOrder('attack')).toBe('rejoin');
+  });
+});
+
+/** Rotation by `angle` around a unit axis. */
+const rot = (ax: number, ay: number, az: number, angle: number): Quat => ({ x: ax * Math.sin(angle / 2), y: ay * Math.sin(angle / 2), z: az * Math.sin(angle / 2), w: Math.cos(angle / 2) });
+const ID: Quat = { x: 0, y: 0, z: 0, w: 1 };
+
+describe('grabbing the stick (right grip held, fly by tilting the controller)', () => {
+  it('tilting the top back is a pull, forward a push', () => {
+    // A positive turn about +x tips the shaft's top toward +z (back, toward the pilot).
+    expect(grabDeflection(ID, rot(1, 0, 0, GRAB.fullTilt)).pitch).toBeCloseTo(1, 1);
+    expect(grabDeflection(ID, rot(1, 0, 0, -GRAB.fullTilt)).pitch).toBeCloseTo(-1, 1);
+  });
+
+  it('tilting the top right is a roll right', () => {
+    // A negative turn about +z tips the top toward +x.
+    expect(grabDeflection(ID, rot(0, 0, 1, -GRAB.fullTilt / 2)).roll).toBeGreaterThan(0.3);
+    expect(grabDeflection(ID, rot(0, 0, 1, GRAB.fullTilt * 2)).roll).toBe(-1);
+  });
+
+  it('twisting the wrist around the shaft does nothing, nor does a tiny wobble', () => {
+    expect(grabDeflection(ID, rot(0, 1, 0, 1))).toEqual({ pitch: 0, roll: 0 });
+    expect(grabDeflection(ID, rot(1, 0, 0, 0.01))).toEqual({ pitch: 0, roll: 0 });
+  });
+
+  it('the hand angle at the moment of the grab is centre', () => {
+    const start = rot(1, 0, 0, -0.6); // the hand rests tilted forward
+    const r = new XrPadReader();
+    expect(r.read(null, pad({ pressed: [1], q: start }))).toMatchObject({ grabbing: true, pitch: 0, roll: 0 });
+    const back = r.read(null, pad({ pressed: [1], q: rot(1, 0, 0, -0.6 + GRAB.fullTilt) }));
+    expect(back.pitch).toBeCloseTo(1, 1);
+    // Letting go centres the stick; the thumbstick flies again.
+    expect(r.read(null, pad({ q: rot(1, 0, 0, 0.3) }))).toMatchObject({ grabbing: false, pitch: 0 });
+  });
+
+  it('while grabbing, the right thumbstick is throttle and flicks select the drone order', () => {
+    const r = new XrPadReader();
+    const held = (stick: [number, number]) => r.read(null, pad({ pressed: [1], q: ID, stick }));
+    const fwd = held([0, -1]);
+    expect(fwd.throttleRate).toBeCloseTo(1);
+    expect(fwd.pitch).toBe(0); // the thumbstick no longer flies
+    expect(held([1, 0]).nextOrder).toBe(true);
+    expect(held([1, 0]).nextOrder).toBe(false); // held over: once
+    held([0, 0]);
+    expect(held([-1, 0]).prevOrder).toBe(true);
+  });
+
+  it('no orientation from the headset: the grip does not grab', () => {
+    expect(new XrPadReader().read(null, pad({ pressed: [1], stick: [0, 1] }))).toMatchObject({ grabbing: false, pitch: 1 });
   });
 });

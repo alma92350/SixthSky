@@ -3,6 +3,15 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.8.0 — 2026-11-29
+
+VR: grab the stick (your idea, after the first Quest 2 test: smooth, readable, no motion sickness).
+
+- **Hold the right grip to grab the stick** and fly by tilting the controller like a real stick: top back pulls, top forward pushes, top right rolls right. Wherever your hand is when you grab is centre; let go and the stick centres.
+- **While you grab, the right thumbstick is free:** forward / back sets the throttle, a flick left / right picks the previous / next drone order. The whole fight can be flown with the right hand only. Without the grip, the thumbstick flies as before.
+- Countermeasures on the right hand moved from the grip to the **thumbstick click** (the left trigger still works).
+- The VR helmet display shows the drone order (and STICK while you grab).
+
 ## 0.7.0 — 2026-11-29
 
 VR mode (early, FR-16): fly the Duel in a VR headset, from the headset's browser (Meta Quest Browser).
