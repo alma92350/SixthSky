@@ -20,7 +20,7 @@ function fly(lesson: Lesson, player: (d: Duel, run: LessonRun) => { cmd: Command
   const run = new LessonRun(lesson);
   while (d.t < maxS && !run.complete && !run.failure) {
     const { cmd, padlock } = player(d, run);
-    stepDuel(d, cmd, lesson.enemy(d), DT);
+    stepDuel(d, cmd, lesson.enemy!(d), DT);
     const events: DuelEvent[] = [...d.events];
     lesson.script?.(d);
     run.check({ d, padlock: !!padlock, events });

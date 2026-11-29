@@ -152,7 +152,7 @@ for (const [name, ctxOpts] of [
   if (name === 'phone') await page.selectOption('select[name=touchLayout]', 'mirrored');
   await page.click('#close-settings');
   const set = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-  check(set?.version === 7 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
+  check(set?.version === 8 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
   check((await page.locator('#fly').textContent()) === 'Duel · Trainee · Warden', `${name}: the Duel button shows the difficulty and the jet`);
   if (name === 'phone') {
     check(set?.settings?.touchLayout === 'mirrored', `${name}: left-handed layout saved`);
@@ -212,7 +212,7 @@ for (const [name, ctxOpts] of [
     await page.click('#to-menu');
     check(await page.locator('#fly').isVisible(), `${name}: back to the menu from the result screen`);
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-    check(after?.stats?.duelsLost === 1 && after?.version === 7, `${name}: the lost duel is saved`);
+    check(after?.stats?.duelsLost === 1 && after?.version === 8, `${name}: the lost duel is saved`);
   }
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();
@@ -236,6 +236,18 @@ for (const [name, ctxOpts] of [
   check((await page.locator('#jet-select option').count()) === 3, 'jets: Settings lists three jets');
   check((await page.locator('#jet-select option:disabled').count()) === 2, 'jets: Monolith and Harrow start locked');
   await page.click('#close-settings');
+  // Campaign: eight missions, only the first open; its briefing, objective and radio show.
+  await page.goto(base);
+  await page.click('#open-campaign');
+  check((await page.locator('#campaign-list .lesson').count()) === 8, 'campaign: eight missions listed');
+  check((await page.locator('#campaign-list .lesson:disabled').count()) === 7, 'campaign: only the first mission is open');
+  await page.locator('#campaign-list .lesson').first().click();
+  check((await page.locator('#campaign-brief-text').textContent()).includes('Veil Islands'), 'campaign: the briefing shows');
+  await page.click('#campaign-fly');
+  await page.waitForTimeout(1800);
+  check(/1\/2: Find the intruder/.test(await page.locator('#lesson-step').textContent()), 'campaign: the first objective shows on the HUD');
+  check(/Overwatch:/.test(await page.locator('#radio').textContent()) && (await page.locator('#radio').isVisible()), 'campaign: radio chatter shows');
+  await page.screenshot({ path: `${outDir}/campaign-mission.png` });
   // Academy: the lesson list opens, a lesson starts and its first step shows at the top of the screen.
   await page.goto(base);
   await page.click('#open-academy');

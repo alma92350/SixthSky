@@ -47,6 +47,8 @@ body.in-flight #hud { display: block; }
 #hud-zone.in-nez .zone-caret { background: #ff6a5a; }
 .hud-top { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--hud); }
 .hud-bottom { position: absolute; top: 70%; left: 50%; transform: translateX(-50%); }
+/* Lessons and missions: the objective panel takes the top, so the heading moves down above the G line. */
+body.guided .hud-top { top: calc(70% - 34px); }
 #hud-box { position: absolute; left: 0; top: 0; width: 36px; height: 36px; border: 2px solid var(--hud); }
 #hud-box::after { content: attr(data-dist); position: absolute; top: 40px; left: 50%; transform: translateX(-50%); font-size: 12px; white-space: nowrap; }
 @media (max-width: 700px) {
@@ -172,9 +174,15 @@ body.layout-mirrored .pad-btn.ord-btn { left: 190px; }
 body.xr-ok .vr-only { display: block; }
 
 /* Academy: the lesson step at the top of the screen, and the lesson list. */
-#lesson { position: absolute; top: max(58px, calc(env(safe-area-inset-top) + 48px)); left: 50%; transform: translateX(-50%); max-width: min(92vw, 620px); padding: 6px 14px; text-align: center; color: #ffd166; background: rgba(6, 12, 18, 0.55); border: 1px solid rgba(255, 209, 102, 0.6); border-radius: 8px; }
+#lesson { position: absolute; top: max(58px, calc(env(safe-area-inset-top) + 48px)); left: 50%; transform: translateX(-50%); max-width: min(92vw, 540px); padding: 6px 14px; text-align: center; color: #ffd166; background: rgba(6, 12, 18, 0.55); border: 1px solid rgba(255, 209, 102, 0.6); border-radius: 8px; }
 #lesson-step { font-weight: 700; }
 #lesson-how { font-size: 0.8rem; opacity: 0.85; }
 #academy-list { display: flex; flex-direction: column; gap: 8px; }
 #academy-list .lesson { text-align: left; }
 #transfer textarea { width: 100%; font-size: 0.7rem; }
+#campaign-list { display: flex; flex-direction: column; gap: 8px; }
+#campaign-list .lesson { text-align: left; }
+#campaign-brief { margin-top: 12px; padding: 10px; border: 1px solid #2f4357; border-radius: 10px; text-align: left; }
+#campaign-brief h3 { margin: 0 0 6px; }
+/* Campaign radio: a line of chatter under the objective, inside the same panel. */
+#radio { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(159, 216, 255, 0.4); color: #9fd8ff; font-size: 0.8rem; text-align: left; }

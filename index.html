@@ -35,7 +35,7 @@
       <div class="hud-top"><span id="hud-hdg">000</span></div>
       <div class="hud-bottom"><span id="hud-g">1.0 G</span> · <span id="hud-thr">60%</span></div>
       <div id="hud-box" hidden></div>
-      <div id="lesson" hidden><div id="lesson-step"></div><div id="lesson-how"></div></div>
+      <div id="lesson" hidden><div id="lesson-step"></div><div id="lesson-how"></div><div id="radio" hidden></div></div>
     </div>
     <div id="vignette"></div>
     <div id="blackout" aria-hidden="true"><span id="gloc-label" hidden>G-LOC</span></div>
@@ -77,6 +77,17 @@
       <textarea id="transfer-input" rows="3" placeholder="Link or code (contains #save=SX…)"></textarea>
       <div class="row"><button id="transfer-load" class="primary">Load this progress</button><button id="transfer-close">Close</button></div>
       <p id="transfer-status" class="hint" role="status"></p>
+    </section>
+    <section id="campaign" class="panel" hidden aria-label="Campaign">
+      <h2>CAMPAIGN · LANTERN</h2>
+      <p class="hint">2038, the Veil Islands. You fly the Warden as Lantern 1. Missions open one after another.</p>
+      <div id="campaign-list"></div>
+      <div id="campaign-brief" hidden>
+        <h3 id="campaign-brief-title"></h3>
+        <p id="campaign-brief-text"></p>
+        <div class="row"><button id="campaign-fly" class="primary">Fly this mission</button></div>
+      </div>
+      <div class="row"><button id="campaign-close">Close</button></div>
     </section>
     <section id="academy" class="panel" hidden aria-label="Academy">
       <h2>ACADEMY</h2>
@@ -186,6 +197,7 @@
       <button id="skirmish">Skirmish</button>
       <button id="fly-vr" class="primary" hidden>Duel in VR</button>
       <div class="row">
+        <button id="open-campaign">Campaign</button>
         <button id="open-academy">Academy</button>
         <button id="open-p2p">Duel a friend</button>
         <button id="open-settings">Settings</button>

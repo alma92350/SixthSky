@@ -5,7 +5,7 @@ import { defaultStore, readKey, writeKey, type KeyValueStore } from './storage';
  * Bump SAVE_VERSION whenever the shape changes, and add a migration below:
  * an old save must always load in a new build (tested in tests/save.test.ts).
  */
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const SAVE_KEY = 'sixthsky.save';
 const EXPORT_TAG = 'sixthsky-save';
 
@@ -39,6 +39,8 @@ export interface SaveData {
   stats: { flights: number; flightSeconds: number; lastExportAt: string | null; duelsWon: number; duelsLost: number; skirmishesWon: number; skirmishesLost: number };
   /** Academy lessons completed (lesson ids from src/sim/academy.ts). */
   academy: string[];
+  /** Campaign missions completed (mission ids from src/sim/campaign.ts). */
+  campaign: string[];
 }
 
 export function newSave(now: Date = new Date()): SaveData {
@@ -52,6 +54,7 @@ export function newSave(now: Date = new Date()): SaveData {
     settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie', jet: 'warden' },
     stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0, skirmishesWon: 0, skirmishesLost: 0 },
     academy: [],
+    campaign: [],
   };
 }
 
@@ -100,6 +103,10 @@ const migrations: Record<number, (d: AnyRecord) => void> = {
     const settings = (d.settings && typeof d.settings === 'object' ? d.settings : {}) as AnyRecord;
     if (!['warden', 'monolith', 'harrow'].includes(settings.jet as string)) settings.jet = 'warden';
     d.settings = settings;
+  },
+  // v7 -> v8: campaign missions completed.
+  7: (d) => {
+    if (!Array.isArray(d.campaign)) d.campaign = [];
   },
 };
 
@@ -155,6 +162,7 @@ function normalize(d: AnyRecord): SaveData {
       skirmishesLost: Math.floor(pickNum(st.skirmishesLost, 0, 0)),
     },
     academy: Array.isArray(d.academy) ? [...new Set(d.academy.filter((a): a is string => typeof a === 'string' && a.length <= 40))] : [],
+    campaign: Array.isArray(d.campaign) ? [...new Set(d.campaign.filter((a): a is string => typeof a === 'string' && a.length <= 40))] : [],
   };
 }
 
