@@ -49,10 +49,14 @@ body.in-flight #hud { display: block; }
 }
 
 /* G effects */
-#vignette { --grey: 0; --red: 0; position: fixed; inset: 0; pointer-events: none;
+#vignette { --grey: 0; --tunnel: 0; --red: 0; position: fixed; inset: 0; pointer-events: none;
   background:
-    radial-gradient(ellipse at center, transparent calc(70% - var(--grey) * 45%), rgba(0, 0, 0, calc(var(--grey) * 0.95)) 100%),
-    rgba(150, 0, 0, calc(var(--red) * 0.45)); }
+    radial-gradient(ellipse at center, transparent calc(72% - var(--tunnel) * 55%), rgba(0, 0, 0, calc(var(--grey) * 0.35 + var(--tunnel) * 0.65)) calc(100% - var(--tunnel) * 25%)),
+    linear-gradient(rgba(105, 105, 105, calc(var(--grey) * 0.45)), rgba(105, 105, 105, calc(var(--grey) * 0.45))),
+    rgba(150, 0, 0, calc(var(--red) * 0.5)); /* a plain colour is only valid as the last layer */ }
+/* Blackout (G-LOC): above the HUD, so nothing is readable while the pilot is out. */
+#blackout { --black: 0; position: fixed; inset: 0; pointer-events: none; background: #000; opacity: var(--black); display: grid; place-items: center; }
+#blackout span { color: #6b6b6b; font: 600 15px/1 ui-monospace, monospace; letter-spacing: 0.4em; }
 
 /* Free-look surface: sits under every control, catches drags that are not on one */
 #look { position: fixed; inset: 0; display: none; touch-action: none; }

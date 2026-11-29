@@ -17,6 +17,7 @@
  * is in `memory`, plain data that can be snapshotted.
  */
 import { aeroG, G, type Airframe, type AssistLevel, type FlightState } from '../flight/model';
+import { BODY } from '../flight/pilot';
 import { GUN, gunSolution } from './gun';
 import { hasLock, NO_CONTEXT, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
 import { Rng } from './rng';
@@ -88,6 +89,11 @@ export class Bot implements Pilot {
     // Evading: steer normally while running, break (full pull) only in the last second.
     const steerMode: BotMode = m.mode === 'evade' ? (evadePlan(s, ctx.incoming)?.breakNow ? 'evade' : 'pursue') : m.mode;
     const input = steer(s, self.airframe, noisy, losRate, this.skill, steerMode);
+    // Manage G like a pilot: ease off before the tunnel closes (a blacked-out pilot is a free kill).
+    // Pulling out above the sea is the exception: it pulls right up to the edge of blackout.
+    const edge = m.mode === 'recover' ? 0.93 : 0.8;
+    if (self.body.strain > edge) input.pitch = Math.min(input.pitch, 0.3);
+    else if (self.body.strain > edge - 0.2 && m.mode !== 'recover') input.pitch = Math.min(input.pitch, 0.55);
     const sol = gunSolution(s, e);
     // Power: when chasing, close fast from far away and slow the closure near gun range, so it neither
     // falls behind nor flies past him.
@@ -109,7 +115,7 @@ export class Bot implements Pilot {
 /** Picks what to do from the geometry alone. */
 export function chooseMode(s: FlightState, e: FlightState, previous: BotMode = 'pursue', incoming: PilotContext['incoming'] = []): BotMode {
   const predictedAlt = s.y + s.fy * s.speed * RECOVER_LOOKAHEAD;
-  if (s.y < RECOVER_FLOOR * 0.6 || predictedAlt < RECOVER_FLOOR) return 'recover';
+  if (s.y < RECOVER_FLOOR * 0.6 || predictedAlt < RECOVER_FLOOR || s.y < pullOutHeight(s) + RECOVER_FLOOR) return 'recover';
   // Once pulling out, keep at it until actually climbing away from the water.
   if (previous === 'recover' && (s.fy < 0.1 || s.y < RECOVER_FLOOR)) return 'recover';
   if (nearestThreat(s, incoming)) return 'evade';
@@ -125,6 +131,16 @@ export function chooseMode(s: FlightState, e: FlightState, previous: BotMode = '
   const closure = -dotRel(rel, sub(velocityOf(e), velocityOf(s))) / (range || 1);
   if (range < 1500 && closure > 120 && myOff > 0.45) return 'lag';
   return range < GUN_ZONE ? 'lead' : 'pursue';
+}
+
+/**
+ * Height lost pulling out of the current dive at a G the pilot can sustain without blacking out
+ * (circle radius V^2 / (g (n - 1)) times 1 - cos of the dive angle), with a margin for the speed gained.
+ */
+export function pullOutHeight(s: FlightState): number {
+  if (s.fy >= 0) return 0;
+  const radius = (s.speed * s.speed) / (G * (BODY.tolerance - 1));
+  return 1.3 * radius * (1 - Math.sqrt(1 - s.fy * s.fy));
 }
 
 const dotRel = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -204,5 +220,7 @@ function steer(s: FlightState, af: Airframe, dir: V3, losRate: number, skill: Bo
   // While still rolling toward the aim point, ease off the pull (except when breaking).
   if (!breaking && Math.abs(rollErr) > 1.2) pitch = Math.min(pitch, 0.3);
 
-  return { pitch, roll, throttle: 1, assist: skill.assist };
+  // Pulling out of a dive: power back, so the jet does not gain speed and widen the pull-out.
+  const throttle = mode === 'recover' && s.fy < -0.2 ? 0.2 : 1;
+  return { pitch, roll, throttle, assist: skill.assist };
 }

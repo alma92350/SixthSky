@@ -3,6 +3,7 @@ import { exportText, importText, SaveStore, shouldRemindExport, type FlightAssis
 import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
 import { anglesToward, centeredHead, directionInBody, lookDirection, updateHead } from './flight/head';
+import { isConscious, visionOf } from './flight/pilot';
 import { F47_GAME, initialState, J50_GAME, makeState, pathAttitude, step, type FlightState } from './flight/model';
 import { Bot } from './sim/bot';
 import { createDuel, pilotContext, stepDuel, type Duel } from './sim/duel';
@@ -11,6 +12,7 @@ import { GUN, pipperDirection } from './sim/gun';
 import { World } from './render/world';
 import { Hud, type PadlockStatus } from './ui/hud';
 import { Controls } from './ui/input';
+import { CockpitAudio } from './ui/audio';
 import { canPromptInstall, isIOS, isStandalone, onInstallAvailabilityChange, promptInstall, watchInstallPrompt } from './ui/install';
 import { watchForUpdates } from './ui/updater';
 
@@ -26,6 +28,8 @@ let save: SaveData = saves.load();
 const world = new World($<HTMLCanvasElement>('view'));
 const hud = new Hud();
 const padlockBtn = $('padlock');
+const audio = new CockpitAudio();
+let shakeTime = 0;
 const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'));
 
 let head = centeredHead();
@@ -119,6 +123,7 @@ function showResult(): void {
 }
 
 function startFlight(): void {
+  audio.start(); // always from a click or key press, as browsers require
   const seed = save.stats.flights + 1; // a different (but reproducible) fight each time
   duel = newDuel(seed);
   ai = new Bot(seed);
@@ -223,7 +228,14 @@ function frame(now: number): void {
   const toBogey = padlockOn ? anglesToward(directionInBody(flight, world.bogeyDirection(bogeyDir))) : null;
   const moved = updateHead(head, { padlock: toBogey, look: controls.takeLook(), looking: controls.looking }, dt);
   head = moved.head;
-  world.setHead(head);
+  // Under G the head is pushed down; hard manoeuvres and buffet near the stall shake it a little
+  // (smooth, deterministic wobble; switched off with reduced motion).
+  const g = flight.gLoad;
+  shakeTime += dt;
+  const shakeAmp = save.settings.reducedMotion || !flying ? 0 : Math.max(0, g - 6) * 0.0012 + (flight.stalled ? 0.004 : 0);
+  const shake = { yaw: shakeAmp * Math.sin(shakeTime * 37), pitch: shakeAmp * Math.sin(shakeTime * 53 + 1) };
+  world.setHead(head, save.settings.reducedMotion ? 0 : Math.min(0.08, Math.max(0, g - 1) * 0.01), shake);
+  audio.update(g, isConscious(duel.a.body), flying);
   const padlockStatus: PadlockStatus = !padlockOn ? 'off' : moved.padlockInLimits ? 'locked' : 'out';
   padlockBtn.classList.toggle('on', controls.padlockLatched);
 
@@ -247,6 +259,7 @@ function frame(now: number): void {
       missileWarning: flying && pilotContext(duel, 'a').incoming.length > 0,
       scoredHit,
       tookHit,
+      vision: visionOf(duel.a.body),
     },
     dt,
   );
@@ -269,6 +282,7 @@ $<HTMLInputElement>('import-file').addEventListener('change', (e) => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && flying) endFlight();
+  if (e.code === 'KeyM') audio.setMuted(!audio.muted); // sound on/off (not saved yet: needs the settings screen)
   if (e.code === 'Enter' && !flying && $('result').hidden) startFlight();
   // Flight assist level (FR-13) until the settings screen exists: 1 assisted, 2 standard, 3 manual.
   const assist = ASSIST_KEYS[e.code];

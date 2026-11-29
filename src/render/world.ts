@@ -87,9 +87,13 @@ export class World {
     this.bogey.quaternion.setFromRotationMatrix(this.basis);
   }
 
-  /** Turns the head relative to the airframe, then refreshes matrices so HUD projections use this frame's view. */
-  setHead(h: HeadState): void {
-    this.head.rotation.set(h.pitch, -h.yaw, 0, 'YXZ'); // yaw is right-positive; three.js turns left for +y
+  /**
+   * Turns the head relative to the airframe, then refreshes matrices so HUD projections use this frame's view.
+   * `sag` (m) pushes the head down under G; `shake` (rad) adds a small jolt (buffet, hard manoeuvres).
+   */
+  setHead(h: HeadState, sag = 0, shake = { yaw: 0, pitch: 0 }): void {
+    this.head.position.set(0, -sag, 0);
+    this.head.rotation.set(h.pitch + shake.pitch, -(h.yaw + shake.yaw), 0, 'YXZ'); // yaw is right-positive; three.js turns left for +y
     this.airframe.updateMatrixWorld(true);
   }
 
