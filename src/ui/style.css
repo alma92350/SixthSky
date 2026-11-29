@@ -130,3 +130,9 @@ body.layout-mirrored .hud-tl { left: auto; right: 56px; justify-items: end; text
 /* Helmet display declutter (FR-03) */
 body.hud-combat .hud-top, body.hud-combat #hud-aoa, body.hud-combat #hud-assist { display: none; }
 body.hud-minimal .hud-top, body.hud-minimal .hud-tl, body.hud-minimal #hud-thr, body.hud-minimal .fpm, body.hud-minimal #hud-padlock { display: none; }
+
+/* Sensors (FR-05): a vague contact is a dashed uncertainty circle; SPIKE = enemy radar on us */
+#hud-contact { position: absolute; left: 0; top: 0; border: 2px dashed var(--hud); border-radius: 50%; opacity: 0.7; }
+#hud-spike { position: absolute; top: calc(30% + 88px); left: 50%; transform: translateX(-50%); padding: 3px 12px; border: 2px solid #ffb84d; color: #ffb84d; letter-spacing: 0.25em; font-size: 14px; }
+.pad-btn.rdr-btn { right: 190px; bottom: 140px; }
+body.layout-mirrored .pad-btn.rdr-btn { left: 190px; }

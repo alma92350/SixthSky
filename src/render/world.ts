@@ -220,6 +220,21 @@ export class World {
     if (k >= 1) this.blast.visible = false;
   }
 
+  /** Screen position (pixels) of a world point, its distance (m) and how many pixels `radius` metres span there. */
+  pointOnScreen(p: { x: number; y: number; z: number }, w: number, h: number, radius = 0): { x: number; y: number; dist: number; radiusPx: number } | null {
+    const dist = this.tmpB.set(p.x, p.y, p.z).distanceTo(this.eye);
+    this.tmpB.project(this.camera);
+    if (this.tmpB.z > 1) return null;
+    const pxPerRad = h / 2 / Math.tan((this.camera.fov * Math.PI) / 360);
+    return { x: ((this.tmpB.x + 1) / 2) * w, y: ((1 - this.tmpB.y) / 2) * h, dist, radiusPx: (radius / Math.max(dist, 1)) * pxPerRad };
+  }
+
+  /** Unit direction from the eye to a world point. */
+  directionTo(p: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+    this.tmpA.set(p.x, p.y, p.z).sub(this.eye).normalize();
+    return { x: this.tmpA.x, y: this.tmpA.y, z: this.tmpA.z };
+  }
+
   /** Screen position (pixels) of the bogey, or null when behind the camera. */
   bogeyOnScreen(w: number, h: number): { x: number; y: number; dist: number } | null {
     const p = this.tmpB.copy(this.bogeyPos).project(this.camera);

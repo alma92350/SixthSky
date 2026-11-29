@@ -4,6 +4,7 @@ import { createDuel, DUEL_STARTS, fireGun, pilotContext, runDuel, stepDuel, stra
 import { hasLock, makeFighter, type Pilot } from '../src/sim/fighter';
 import { launchMissile, MISSILE, seekerSees, stepMissile } from '../src/sim/missile';
 import { decoyChance, FLARE } from '../src/sim/flare';
+import { perfectTrack } from '../src/sim/sensors';
 import { GUN, gunSolution, hitChance } from '../src/sim/gun';
 import { Rng } from '../src/sim/rng';
 
@@ -74,7 +75,9 @@ describe('bot decisions', () => {
     const enemy = makeState({ z: 800, heading: 0 }); // 800 m behind, pointing at me
     expect(chooseMode(me, enemy)).toBe('defend');
     const bot = new Bot(1);
-    const cmd = bot.decide(makeFighter(me, WARDEN), makeFighter(enemy, WARDEN), 1 / 60);
+    const self = makeFighter(me, WARDEN);
+    self.track = perfectTrack(enemy); // it has seen him
+    const cmd = bot.decide(self, makeFighter(enemy, WARDEN), 1 / 60);
     expect(cmd.input.pitch).toBe(1);
     expect(cmd.input.throttle).toBe(1);
     expect(cmd.fire).toBe(false);
@@ -193,9 +196,10 @@ describe('missile', () => {
     const me = makeFighter(makeState({ z: 3000 }), WARDEN);
     const headOn = makeFighter(makeState({ heading: Math.PI }), WARDEN); // coming at me
     me.lockTime = 5; // pretend it already has a lock
+    me.track = perfectTrack(headOn.state);
     expect(bot.decide(me, headOn, 1 / 60).fireMissile).toBe(false);
     const runningAway = makeFighter(makeState({ heading: 0 }), WARDEN);
-    expect(new Bot(1).decide({ ...me }, runningAway, 1 / 60).fireMissile).toBe(true);
+    expect(new Bot(1).decide({ ...me, track: perfectTrack(runningAway.state) }, runningAway, 1 / 60).fireMissile).toBe(true);
   });
 });
 

@@ -21,6 +21,7 @@ import { BODY } from '../flight/pilot';
 import { GUN, gunSolution } from './gun';
 import { hasLock, NO_CONTEXT, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
 import { Rng } from './rng';
+import { trackLevel } from './sensors';
 import { add, angleBetween, len, noseOf, positionOf, scale, sub, toBody, unit, v3, velocityOf, type V3 } from './vec';
 
 export type BotMode = 'pursue' | 'lead' | 'lag' | 'defend' | 'recover' | 'evade';
@@ -74,12 +75,18 @@ export class Bot implements Pilot {
 
   decide(self: Fighter, enemy: Fighter, dt: number, ctx: PilotContext = NO_CONTEXT): Command {
     const s = self.state;
-    const e = enemy.state;
     const m = this.memory;
+    // The bot only knows what its sensors tell it (FR-05): it acts on its track, not on the truth.
+    const track = self.track;
+    const level = trackLevel(track);
+    if (level === 'none') return this.search(self, ctx);
+    const e = perceived(enemy.state, track);
 
     m.nextDecision -= dt;
     if (m.nextDecision <= 0) {
       m.mode = chooseMode(s, e, m.mode, ctx.incoming);
+      // A vague contact is only good for closing in on; manoeuvring against him needs a proper track.
+      if (level === 'suspected' && m.mode !== 'recover' && m.mode !== 'evade') m.mode = 'pursue';
       m.nextDecision = this.skill.reaction * this.rng.range(0.8, 1.2);
       const a = this.rng.range(0, Math.PI * 2);
       const r = this.skill.aimNoise * this.rng.next();
@@ -122,8 +129,39 @@ export class Bot implements Pilot {
     const threat = ctx.incoming.length > 0 && m.mode === 'evade' && (this.skill.flares ?? true);
     const dropFlare = threat && ctx.incoming.some((mm) => len(sub(mm.pos, positionOf(s))) < 3000);
     m.rngState = this.rng.state;
-    return { input, fire, fireMissile, dropFlare };
+    // Radar on while it still needs it; silent once it holds him with a weapons-quality track up close.
+    const radar = !(level === 'weapons' && sol.range < 8000 && (track.by.irst || track.by.visual));
+    return { input, fire: fire && level !== 'suspected', fireMissile: fireMissile && level !== 'suspected', dropFlare, radar };
   }
+
+  /**
+   * No contact: fly toward where he was last seen (or keep going straight, which brings two jets that
+   * started head-on toward each other), radar on, weapons safe. Missile defence and pull-outs still apply.
+   */
+  private search(self: Fighter, ctx: PilotContext): Command {
+    const s = self.state;
+    const m = this.memory;
+    const seen = len(self.track.pos) > 0;
+    const evade = evadePlan(s, ctx.incoming);
+    let mode: BotMode = evade ? 'evade' : 'pursue';
+    if (chooseMode(s, s, m.mode) === 'recover') mode = 'recover';
+    m.mode = mode;
+    const h = unit(v3(s.fx, 0, s.fz));
+    const goal = mode === 'recover' ? aimPoint('recover', s, s) : evade ? evade.aim : seen ? self.track.pos : add(positionOf(s), scale(h, 20000));
+    const toGoal = unit(sub(goal, positionOf(s)));
+    const input = steer(s, self.airframe, toBody(s, toGoal), 0, this.skill, mode === 'evade' && evade?.breakNow ? 'evade' : mode);
+    input.throttle = mode === 'recover' ? input.throttle : 0.85;
+    if (mode !== 'recover') input.pitch = Math.min(input.pitch, this.skill.maxPull ?? 1);
+    if (self.body.strain > (mode === 'recover' ? 0.93 : 0.8)) input.pitch = Math.min(input.pitch, 0.3);
+    const dropFlare = !!evade && (this.skill.flares ?? true);
+    return { input, fire: false, fireMissile: false, dropFlare, radar: true };
+  }
+}
+
+/** The enemy as this bot believes him to be: at the track's estimated position, moving as tracked. */
+function perceived(truth: FlightState, track: Fighter['track']): FlightState {
+  // Without a velocity estimate (a vague contact), treat him as standing still at the estimate.
+  return { ...truth, x: track.pos.x, y: track.pos.y, z: track.pos.z, speed: Math.max(1, len(track.vel)) };
 }
 
 /** Picks what to do from the geometry alone. */

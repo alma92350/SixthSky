@@ -10,6 +10,7 @@ import { ENEMY_JET } from './content/aircraft';
 import { createDuel, pilotContext, stepDuel, type Duel } from './sim/duel';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
+import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './sim/sensors';
 import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
 import { Hud, type PadlockStatus } from './ui/hud';
@@ -43,7 +44,7 @@ const aimDirOf = () => ({ x: Math.sin(aimAz) * Math.cos(aimEl), y: Math.sin(aimE
 const HUD_MODES = ['full', 'combat', 'minimal'] as const;
 const DIFFICULTY_LABEL = { trainee: 'Trainee', rookie: 'Rookie', veteran: 'Veteran', ace: 'Ace' } as const;
 let shakeTime = 0;
-const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'), $('flare'));
+const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'), $('flare'), $('radar'));
 
 let head = centeredHead();
 const bogeyDir = { x: 0, y: 0, z: -1 };
@@ -56,13 +57,13 @@ let resultShownIn = -1; // s until the result screen appears after a kill (-1: n
 
 function newDuel(seed: number): Duel {
   const start = initialState();
-  return createDuel(seed, makeFighter(start, WARDEN), makeFighter(spawnEnemy(start), RONIN));
+  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS));
 }
 
-/** Puts the enemy 7 km ahead of the player, coming head-on, so the fight starts with a merge. */
+/** Puts the enemy 20 km ahead, coming head-on: far enough that the fight starts with finding him (FR-05). */
 function spawnEnemy(p: FlightState): FlightState {
   const h = pathAttitude(p).heading;
-  return makeState({ x: p.x + Math.sin(h) * 7000 + 300, y: Math.max(2000, p.y + 300), z: p.z - Math.cos(h) * 7000, heading: h + Math.PI, speed: 250 });
+  return makeState({ x: p.x + Math.sin(h) * 20000 + 600, y: Math.max(2000, p.y + 300), z: p.z - Math.cos(h) * 20000, heading: h + Math.PI, speed: 250 });
 }
 let flying = false;
 let flightSeconds = 0;
@@ -235,7 +236,7 @@ function frame(now: number): void {
     }
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
-    const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), dropFlare: controls.flare, cue };
+    const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), dropFlare: controls.flare, radar: controls.radarOn, cue };
     acc += dt;
     while (acc >= STEP) {
       const bot = ai.decide(duel.b, duel.a, STEP, pilotContext(duel, 'b'));
@@ -273,7 +274,10 @@ function frame(now: number): void {
 
   // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
   const padlockOn = controls.padlock && flying;
-  const toBogey = padlockOn ? anglesToward(directionInBody(flight, world.bogeyDirection(bogeyDir))) : null;
+  // You can only look at what you have found: padlock needs a track, and aims at the estimate.
+  const level = trackLevel(duel.a.track);
+  const known = duel.b.health > 0 && (level === 'tracked' || level === 'weapons');
+  const toBogey = padlockOn && known ? anglesToward(directionInBody(flight, world.directionTo(duel.a.track.pos))) : null;
   const moved = updateHead(head, { padlock: toBogey, look: controls.takeLook(), looking: controls.looking }, dt);
   head = moved.head;
   // Under G the head is pushed down; hard manoeuvres and buffet near the stall shake it a little
@@ -284,12 +288,15 @@ function frame(now: number): void {
   const shake = { yaw: shakeAmp * Math.sin(shakeTime * 37), pitch: shakeAmp * Math.sin(shakeTime * 53 + 1) };
   world.setHead(head, save.settings.reducedMotion ? 0 : Math.min(0.08, Math.max(0, g - 1) * 0.01), shake);
   audio.update(g, isConscious(duel.a.body), flying && !paused);
-  const padlockStatus: PadlockStatus = !padlockOn ? 'off' : moved.padlockInLimits ? 'locked' : 'out';
+  const padlockStatus: PadlockStatus = !padlockOn ? 'off' : !known || !moved.padlockInLimits ? 'out' : 'locked';
   padlockBtn.classList.toggle('on', controls.padlockLatched);
 
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const bogey = duel.b.health > 0 ? world.bogeyOnScreen(w, h) : null;
+  const est = known ? world.pointOnScreen(duel.a.track.pos, w, h) : null;
+  const bogey = est ? { x: est.x, y: est.y, dist: est.dist } : null;
+  const vague = duel.b.health > 0 && level === 'suspected' ? world.pointOnScreen(duel.a.track.pos, w, h, trackErrorRadius(duel.a.track, 1000)) : null;
+  if (vague) vague.radiusPx = world.pointOnScreen(duel.a.track.pos, w, h, trackErrorRadius(duel.a.track, vague.dist))?.radiusPx ?? 40;
   const inGunRange = bogey !== null && bogey.dist < GUN.range * 1.6;
   hud.update(
     {
@@ -310,7 +317,11 @@ function frame(now: number): void {
       tookHit,
       vision: visionOf(duel.a.body),
       aim: save.settings.mouseAim && flying ? world.dirOnScreen(aimDirOf(), w, h) : null,
-      threatArrow: flying && duel.b.health > 0 ? world.edgeArrow(world.bogeyDirection(bogeyDir), w, h) : null,
+      threatArrow: flying && duel.b.health > 0 && level !== 'none' ? world.edgeArrow(world.directionTo(duel.a.track.pos), w, h) : null,
+      contact: vague ? { x: vague.x, y: vague.y, radiusPx: vague.radiusPx } : null,
+      track: duel.b.health > 0 ? level : 'none',
+      radarOn: duel.a.radarOn,
+      spiked: flying && !!pilotContext(duel, 'a').spiked,
     },
     dt,
   );
