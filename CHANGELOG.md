@@ -1,0 +1,22 @@
+# Changelog
+
+Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
+the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
+
+## 0.2.0 — 2026-11-29
+
+Everything from stage 1b plus the start of stage 1c (pull requests #1–#13):
+
+- **Flight**: full-attitude flight model (loops, angle of attack, stall), three assist levels, thrust vectoring for the Ronin, flight-path marker.
+- **Cockpit view**: head separate from the airframe, padlock view (Space / LOCK / R3), free look, head sag and shake under G.
+- **Duel**: an AI Ronin with four difficulty levels (Trainee, Rookie, Veteran, Ace); gun with lead pipper, helmet-cued IR missile, flares, hits, kills, result screen and record.
+- **Pilot body**: grey-out, tunnel vision, G-LOC blackout, red-out, breathing and G-suit sound, fatigue.
+- **Sensors and stealth**: radar (V to toggle), IRST, eyes, radar warning (SPIKE); the Duel starts 20 km apart and you have to find the enemy first.
+- **Controls**: keyboard, gamepad, touch (left-handed layout, larger buttons), gyro tilt-to-fly, mouse-aim for PC.
+- **Settings, pause and HUD modes**; graphics quality and automatic resolution; saves up to version 5 with migrations.
+- **Names**: fictional aircraft names only (Warden, Ronin, Monolith, Harrow, Warden-N).
+- **Under the hood**: tests on every pull request, PNG app icons, save and service-worker fixes.
+
+## 0.1.0 — 2026-11-28
+
+Stage 1a foundations: browser build, GitHub Pages deploy, auto-update, offline install, versioned saves with export/import, first flyable cockpit scene.
