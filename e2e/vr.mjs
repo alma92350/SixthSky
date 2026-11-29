@@ -66,6 +66,11 @@ try {
   await pad('left', "c.updateButtonValue('x-button', 0)");
   await page.waitForTimeout(200);
   check((await stats()).radarOn !== radar0, 'X toggles the radar');
+  await pad('right', "c.updateButtonValue('b-button', 1)");
+  await page.waitForTimeout(900);
+  await pad('right', "c.updateButtonValue('b-button', 0)");
+  await page.waitForTimeout(200);
+  check((await stats()).radarOn === radar0, 'a long press of B toggles the radar back (one-handed)');
   const ammo0 = (await stats()).ammo;
   await pad('right', "c.updateButtonValue('trigger', 1)");
   await page.waitForTimeout(600);
