@@ -192,8 +192,8 @@ export class World {
     });
   }
 
-  /** Shows the drones: yours blue-grey, the enemy's dark grey (smaller jets); `null` entries are shot down. */
-  setDrones(list: readonly ({ state: FlightState; enemy: boolean } | null)[]): void {
+  /** Shows the wingmen: your drones blue-grey, enemy drones dark grey (smaller), enemy wingman jets full size; `null` = down. */
+  setDrones(list: readonly ({ state: FlightState; enemy: boolean; jet?: boolean } | null)[]): void {
     while (this.droneMeshes.length < list.length) {
       const m = this.makeJet(0x5b7a99);
       m.scale.setScalar(2);
@@ -205,7 +205,9 @@ export class World {
       mesh.visible = !!d;
       if (!d) return;
       const s = d.state;
-      this.tintJet(mesh, d.enemy ? 0x4a4d52 : 0x5b7a99);
+      // Wingman jets (Skirmish) are full-size Ronins, coloured like the enemy leader; drones are smaller.
+      this.tintJet(mesh, d.jet ? 0x6b6f76 : d.enemy ? 0x4a4d52 : 0x5b7a99);
+      mesh.scale.setScalar(d.jet ? 3 : 2);
       mesh.position.set(s.x, s.y, s.z);
       const b = bodyBasis(s);
       this.basis.makeBasis(this.tmpA.set(b.right.x, b.right.y, b.right.z), this.tmpB.set(b.up.x, b.up.y, b.up.z), this.tmpC.set(-b.forward.x, -b.forward.y, -b.forward.z));

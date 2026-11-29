@@ -11,8 +11,8 @@ import { datalink, isNotching, launchMissile, MISSILE, missilePos, missileVel, M
 import { Rng } from './rng';
 import { len, sub } from './vec';
 import { chaffChance, decoyChance, FLARE, releaseFlare, stepFlare, type Flare } from './flare';
-import { DRONE_SENSORS, emptyTrack, radarWarning, trackLevel, TRACK, updateTrack, type SensorInputs, type Track } from './sensors';
-import { DRONE_AIRFRAME } from '../flight/model';
+import { DRONE_SENSORS, RONIN_SENSORS, emptyTrack, radarWarning, trackLevel, TRACK, updateTrack, type SensorInputs, type Track } from './sensors';
+import { DRONE_AIRFRAME, RONIN } from '../flight/model';
 import { droneCommand } from './drone';
 
 export interface DuelSide {
@@ -55,6 +55,8 @@ export interface Drone {
   side: Side;
   slot: number; // formation slot: 1 = right wing, 2 = left wing, ...
   f: Fighter;
+  /** A manned wingman jet (Skirmish squadrons), not an unmanned drone: same AI, a fighter's airframe and load. */
+  jet?: boolean;
 }
 
 export interface DroneOrders {
@@ -65,6 +67,10 @@ export interface DroneOrders {
 /** Everything in a fight. Plain data plus the RNG, so it can be stepped anywhere. */
 export interface Duel {
   t: number;
+  /** 'duel': ends when either main jet goes down. 'skirmish': ends when the player goes down or every enemy jet does. */
+  kind: 'duel' | 'skirmish';
+  /** Skirmish: the enemy leader is down but the fight goes on (its kill event was already sent). */
+  leaderDown?: boolean;
   a: Fighter;
   b: Fighter;
   drones: Drone[];
@@ -90,6 +96,11 @@ export interface DuelOptions {
   dronesA?: number;
   /** Drone wingmen for side `b` (the enemy's own drones, stage 2). */
   dronesB?: number;
+  /** Skirmish: extra enemy fighter jets flying with the enemy leader (the squadron). */
+  jetsB?: number;
+  /** Skirmish: the wingman jets carry no missiles (Trainee: guns only). */
+  jetsGunOnly?: boolean;
+  kind?: 'duel' | 'skirmish';
 }
 
 export function createDuel(seed: number, a: Fighter, b: Fighter, opts: DuelOptions = {}): Duel {
@@ -97,9 +108,13 @@ export function createDuel(seed: number, a: Fighter, b: Fighter, opts: DuelOptio
   b.targetId = 'a';
   const drones: Drone[] = [];
   for (let i = 1; i <= (opts.dronesA ?? 0); i++) drones.push({ id: `a${i}`, side: 'a', slot: i, f: makeDrone(a.state, i, 'b') });
-  for (let i = 1; i <= (opts.dronesB ?? 0); i++) drones.push({ id: `b${i}`, side: 'b', slot: i, f: makeDrone(b.state, i, 'a') });
+  // Enemy squadron: wingman jets take the first slots, drones the next ones.
+  const jetsB = opts.jetsB ?? 0;
+  for (let i = 1; i <= jetsB; i++) drones.push({ id: `b${i}`, side: 'b', slot: i, jet: true, f: makeWingmanJet(b.state, i, 'a', !!opts.jetsGunOnly) });
+  for (let i = jetsB + 1; i <= jetsB + (opts.dronesB ?? 0); i++) drones.push({ id: `b${i}`, side: 'b', slot: i, f: makeDrone(b.state, i, 'a') });
   return {
     t: 0,
+    kind: opts.kind ?? 'duel',
     a,
     b,
     drones,
@@ -133,6 +148,16 @@ function makeDrone(leader: FlightState, slot: number, foe: Side): Fighter {
   f.flares = 12;
   f.chaff = 12;
   f.targetId = foe;
+  return f;
+}
+
+/** A manned wingman jet of the enemy squadron (Skirmish): a Ronin flown by the wingman AI. */
+function makeWingmanJet(leader: FlightState, slot: number, foe: Side, gunOnly: boolean): Fighter {
+  const drone = makeDrone(leader, slot, foe);
+  const f = makeFighter(drone.state, RONIN, RONIN_SENSORS);
+  f.targetId = foe;
+  f.radarMissiles = 0; // the wingman AI fights with guns and IR missiles
+  if (gunOnly) f.missiles = 0;
   return f;
 }
 
@@ -391,12 +416,21 @@ export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): voi
   d.t += dt;
 
   const aliveA = isAlive(d.a);
-  const aliveB = isAlive(d.b);
+  let aliveB = isAlive(d.b);
+  if (d.kind === 'skirmish') {
+    // The enemy leader going down is a kill, but the squadron fights on while any of its jets flies.
+    if (!aliveB && !d.leaderDown) {
+      d.leaderDown = true;
+      d.events.push({ type: 'kill', by: 'a', how: d.b.state.crashed && d.b.health > 0 ? 'crash' : (d.lastDamage.b ?? 'crash') });
+    }
+    aliveB = aliveB || d.drones.some((dr) => dr.side === 'b' && dr.jet && entity(d, dr.id));
+  }
   if (aliveA && aliveB) return;
   const loser: Side = aliveA ? 'b' : 'a';
   const how = d[loser].state.crashed && d[loser].health > 0 ? 'crash' : (d.lastDamage[loser] ?? 'crash');
   const winner: Side | null = aliveA === aliveB ? null : other(loser);
-  if (winner) d.events.push({ type: 'kill', by: winner, how });
+  // (In a Skirmish the last enemy jet's kill already showed as drone-down; the leader's as kill.)
+  if (winner && !(d.kind === 'skirmish' && winner === 'a')) d.events.push({ type: 'kill', by: winner, how });
   d.result = { winner, reason: how === 'gun' ? 'guns' : how, time: d.t, a: d.a, b: d.b, hits: d.hits };
 }
 

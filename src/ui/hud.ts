@@ -32,6 +32,8 @@ export interface HudFrame {
   trackRange: number | null;
   /** True inside the radar missile's launch range with a weapons-quality track and the radar on. */
   mrmInRange: boolean;
+  /** Skirmish: enemy jets still flying (null in a Duel). */
+  enemiesLeft?: number | null;
   /** True when the current target is an enemy drone, not the enemy jet. */
   targetIsDrone?: boolean;
   /** Radar missile launch zone against the current target (m), with its range; null when not shown. */
@@ -123,7 +125,7 @@ export class Hud {
     } else this.contactMark.hidden = true;
     const trackText = (f.targetIsDrone && f.track !== 'none' ? `${ENEMY_DRONE_NAME.toUpperCase()} ` : '') + { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[f.track];
     const rangeText = f.trackRange !== null && f.track !== 'none' ? ` · ${(f.trackRange / 1000).toFixed(1)} km` : '';
-    this.sensorLine.textContent = `RDR ${f.radarOn ? 'ON' : 'OFF'} · ${trackText}${rangeText}${f.mrmInRange ? ' · MRM RNG' : ''}`;
+    this.sensorLine.textContent = `RDR ${f.radarOn ? 'ON' : 'OFF'} · ${trackText}${rangeText}${f.mrmInRange ? ' · MRM RNG' : ''}${f.enemiesLeft != null ? ` · ${f.enemiesLeft} JETS LEFT` : ''}`;
     this.sensorLine.classList.toggle('shoot', f.mrmInRange);
     this.spike.hidden = !f.spiked;
     // Launch zone bar: bottom = 0 km, top = 1.3 x Rmax; NEZ thick, Rmax thin, caret at the target's range.

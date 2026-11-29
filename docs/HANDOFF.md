@@ -19,7 +19,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 
 ## 1b. Versions
 
-Every pull request that reaches `main` bumps the minor version (`npm version minor --no-git-tag-version`) and adds a `CHANGELOG.md` entry; CI fails a PR that does not raise the version. The menu shows the running version, so the owner can check which features are deployed. Current: **0.10.0**.
+Every pull request that reaches `main` bumps the minor version (`npm version minor --no-git-tag-version`) and adds a `CHANGELOG.md` entry; CI fails a PR that does not raise the version. The menu shows the running version, so the owner can check which features are deployed. Current: **0.11.0**.
 
 ## 2. Run it
 
@@ -117,7 +117,7 @@ PRD scope: Warden vs Ronin, sensors and stealth, weapons, first drone orders, pe
 Scope from the PRD: all 4 hero jets, drone families, Skirmish and Squadron Clash with bots, Academy, first campaign arc, save QR transfer. Shipped as parts, one PR each:
 
 1. ~~Enemy drones + radar missile launch zone~~ **Done (0.10.0):** `createDuel(..., { dronesB })` gives side b its own drones (`b1`, `b2`; ENEMY_DRONES by difficulty in `main.ts`; named Shrike in `src/content/aircraft.ts`). Drones on both sides track every enemy, go for their leader's target and share it by datalink (`src/sim/duel.ts`, `src/sim/drone.ts`). The player's target is `duel[my].targetId` (best track, sticky): `main.ts` uses `tgt` for the box, pipper, health and zone. `launchZone()` in `src/sim/missile.ts` (Rmax / NEZ by closing speed and own speed), calibrated against the real missile in `tests/launch-zone.test.ts`; HUD bar `#hud-zone`. Not done: a key to cycle targets by hand; the bot does not yet give its drones orders (they stay on screen + weapons free).
-2. Skirmish mode: you and your drones against a bot squadron (2–3 jets with drones), offline. Needs more than one enemy jet in the sim.
+2. ~~Skirmish~~ **Done (0.11.0):** `createDuel(..., { kind: 'skirmish', jetsB, dronesB, jetsGunOnly })`. Enemy wingman jets are `Drone` entries with `jet: true` (Ronin airframe and sensors, 100 HP, guns + IR missiles), flown by `droneCommand` (jets always attack once they know where you are; anyone whose leader is down attacks). The fight ends when the player or every enemy jet is down; the leader's death sends `kill` without ending it (`leaderDown`). All AI wingmen now beam + countermeasures against a missile within 8 km. `main.ts`: `game` ('duel' | 'skirmish'), `SQUADRON` by difficulty, result text, `bankFlight(..., countsAsDuel)`. Smoke test covers it. Not done: waves, co-op Skirmish over P2P, the bot giving its squadron orders.
 3. Academy: short guided lessons (flight, padlock, BVR and the launch zone, missile defence, drone orders).
 4. More hero jets to fly (Monolith, Harrow) with their own numbers and sensors.
 5. Save transfer by QR code (FR-24).
