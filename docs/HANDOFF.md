@@ -1,12 +1,13 @@
 # Handoff: Sixth Sky development
 
-Last updated: 2026-11-28, after padlock view and head/airframe split (on top of flight model v2 and the save/service-worker fixes, PRs #1 and #2).
+Last updated: 2026-11-29, after PR #3 (`60934f8`, padlock view and head/airframe split), on top of flight model v2 (PR #2) and the save/service-worker fixes (PR #1). `main` deploys to GitHub Pages on every push.
 Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement IDs FR-xx).
 
 ## 1. Where the project stands
 
 - **Stage 1a (Foundations) is done.** Build, tests, deploy, auto-update, offline/install, versioned saves with export/import, and a first flyable cockpit scene all work.
 - **Stage 1b has started.** Done: flight model v2 (full attitude, loops, angle of attack, stall, three assist levels, thrust vectoring, flight-path marker) and the padlock view with a head separate from the airframe, plus free look (FR-02). Remaining 1b work is the backlog below.
+- **Next up: the AI opponent (backlog item 4).** It builds on `makeState`/`step`/`J50_GAME` in `src/flight/model.ts` and can use `lookDirection`/`anglesToward` from `src/flight/head.ts`; put it in `src/sim/` with a seeded RNG.
 - **Stage 1b (Flight prototype), Mar–Jun 2027 in the PRD.** Its gate: a Duel against one AI jet runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android, and a touch-control playtest scores 4 of 5.
 - The game is **browser-only with no backend**, deployed from this repo to GitHub Pages: https://alma92350.github.io/SixthSky/
 - **Owner action pending:** GitHub Pages must be enabled once (Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`). The deploy workflow already pushes `gh-pages` successfully; if the URL returns 404, this setting is why.
@@ -68,6 +69,7 @@ Each item lists its PRD requirement and a done-when check.
 7. **Touch polish.** Gyro aiming option (DeviceOrientation; iOS needs a permission tap), larger hit areas, one-handed layout. Then run the touch playtest for the gate.
 8. **Performance pass.** Measure on real phones; add graphics tiers (`settings.quality` already exists in the save); port `e2e/perf-probe.mjs` from DataCenterMania.
 9. **Settings screen.** Invert pitch, sensitivity, assist level, quality, reduced motion: the fields already exist in `SaveData.settings` but there is no UI yet.
+10. **PRD stage 1b items missing from this list:** mouse-aim instructor mode for PC (the jet follows the cursor), HUD declutter modes (Full / Combat / Minimal) and extra HUD layers, head lean and push-down under G, an off-screen arrow toward the padlocked threat, and target selection once there are several bogeys. Add them to the plan or cut them from the PRD (ask the owner).
 
 ## 6. Known issues and gaps
 
@@ -82,12 +84,27 @@ Each item lists its PRD requirement and a done-when check.
 - **Save storage:** localStorage for now. Move replays and large data to IndexedDB when they arrive (PRD: Progress and saves).
 - **Save protection:** a save from a newer build is never overwritten (writes refused, menu warning); a corrupt save is backed up to `sixthsky.save.backup`. A future `/beta/` deploy shares the same origin and key, so consider a separate key for it.
 - **Service worker:** only OK responses are cached; hashed `assets/` are cache-first, everything else network-first. Old hashed assets are never pruned from `sixthsky-v1`.
+- **Open items from the code review (not fixed yet):**
+  - `SaveStore`/`normalize` copies fields without type or enum checks, so a hand-edited import with `assist: "foo"` or `level: "x"` loads as-is. Validate on import.
+  - Backgrounding the tab (notification shade, app switch) ends the flight and banks XP (`main.ts`, `visibilitychange`); pause and resume instead.
+  - XP keeps accruing while the "crashed" overlay is up.
+  - Scenery is about 400 separate meshes (islands, clouds with their own geometry, transparent overdraw): merge or instance them before the iPhone 13 60 fps gate.
+  - `user-scalable=no` in `index.html` is an accessibility problem.
+  - Tests cover the flight model, head and saves but not `input.ts`, the HUD or the service worker.
 - **Export reminder:** after 3 flights and 14 days without an export; QR-code transfer (FR-24) is not built yet.
 
 ## 7. Open decisions (ask the owner, do not decide alone)
 
 From the PRD's Open questions: cosmetic packs via signed unlock codes vs everything free; manual codes/QR only vs an optional third-party signaling service for internet invites; Russian jet name; order of future factions; publishing on itch.io and app-store wrappers.
 
-## 8. How to hand off again
+## 8. Working notes (how this was run)
+
+- **PRs get no CI.** `deploy.yml` only runs on pushes to `main`, so tests run after merging. Add a `pull_request` trigger that runs `npm test` and `npm run build` (without the publish step) so PRs are checked first.
+- **Branch workflow in the cloud sessions:** work on `claude/fervent-hamilton-dlsm56`; PRs are squash-merged, so the next session should run `git fetch && git merge origin/main` on the branch (a force-push was blocked in that environment) and push normally.
+- **Smoke test in the cloud container:** Chromium is preinstalled; run `NODE_PATH=$(npm root -g) CHROME_PATH=/opt/pw-browsers/chromium node e2e/smoke.mjs "" <screenshot-dir>` after `npm run build`. It checks the menu, HUD, padlock label, free look, save banking and page errors on desktop and phone profiles.
+- Quick numeric checks of the flight model: write a small script and run it with `npx vite-node` (it imports the TypeScript directly).
+- Nothing has been tried on a real phone yet. That is the main unknown for the stage 1b gate.
+
+## 9. How to hand off again
 
 Update this file at the end of each work session: bump the date and commit hash, move finished backlog items into "Where the project stands", and add new known issues. Keep the PRD in sync if design decisions change.
