@@ -16,6 +16,10 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 - Reference projects by the same owner, whose patterns this repo copies: [DataCenterMania](https://github.com/alma92350/DataCenterMania) (build, tests, deploy, `version.json` updates, save migrations, playtest scripts) and [IronVanguard](https://github.com/alma92350/IronVanguard) (first-person three.js game with WebXR on Quest 2, touch and PC controls). Look there before inventing a new pattern.
 - The PRD's living version (editable doc) is linked at the top of `docs/PRD.md`. The repo copy is a snapshot; if the owner changes the design, ask for a fresh export.
 
+## 1b. Versions
+
+Every pull request that reaches `main` bumps the minor version (`npm version minor --no-git-tag-version`) and adds a `CHANGELOG.md` entry; CI fails a PR that does not raise the version. The menu shows the running version, so the owner can check which features are deployed. Current: **0.2.0**.
+
 ## 2. Run it
 
 ```bash
