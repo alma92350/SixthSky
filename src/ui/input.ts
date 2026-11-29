@@ -3,7 +3,8 @@ import type { FlightInput } from '../flight/model';
 /**
  * One input state fed by keyboard, touch (left-thumb stick + right-side throttle) and gamepads.
  * Keyboard: S / ↓ pull, W / ↑ push, A D / ← → roll, Shift / Ctrl throttle up / down.
- * Weapons: hold F (or FIRE, or gamepad A) for the gun; press R (or MSL, or gamepad B) to launch a missile.
+ * Weapons: hold F (or FIRE, or gamepad A) for the gun; press R (or MSL, or gamepad B) to launch a missile;
+ * hold C (or FLR, or gamepad Y) to release flares.
  * View: hold Space (or the PADLOCK button, or R3) to lock the head onto the threat;
  * drag with the mouse or a finger (or the right stick) to look around.
  */
@@ -24,6 +25,8 @@ export class Controls {
   private stickLooking = false;
   private padLocked = false;
   private gunTouch = false;
+  private flareTouch = false;
+  private padFlare = false;
   private padGun = false;
   private missileQueued = false;
   private padMissileWas = false;
@@ -41,6 +44,7 @@ export class Controls {
     padlockBtn: HTMLElement,
     fireBtn: HTMLElement,
     missileBtn: HTMLElement,
+    flareBtn: HTMLElement,
   ) {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyR' && !e.repeat) this.missileQueued = true;
@@ -112,6 +116,14 @@ export class Controls {
     const stopGun = () => (this.gunTouch = false);
     fireBtn.addEventListener('pointerup', stopGun);
     fireBtn.addEventListener('pointercancel', stopGun);
+    flareBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.flareTouch = true;
+      flareBtn.setPointerCapture(e.pointerId);
+    });
+    const stopFlare = () => (this.flareTouch = false);
+    flareBtn.addEventListener('pointerup', stopFlare);
+    flareBtn.addEventListener('pointercancel', stopFlare);
     missileBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.missileQueued = true;
@@ -126,6 +138,11 @@ export class Controls {
   /** True while the gun trigger is held. */
   get gun(): boolean {
     return this.keys.has('KeyF') || this.gunTouch || this.padGun || this.mouseGun;
+  }
+
+  /** True while the flare button is held (releases are rate-limited by the simulation). */
+  get flare(): boolean {
+    return this.keys.has('KeyC') || this.flareTouch || this.padFlare;
   }
 
   /** True once per missile press (keyboard, button or gamepad); resets when read. */
@@ -171,6 +188,7 @@ export class Controls {
     this.padlockLatched = false;
     this.missileQueued = false;
     this.gunTouch = false;
+    this.flareTouch = false;
     this.mouseGun = false;
     this.aimMove = { yaw: 0, pitch: 0 };
     this.look = { yaw: 0, pitch: 0 };
@@ -199,6 +217,7 @@ export class Controls {
       this.stickLooking = false;
       this.padLocked = false;
       this.padGun = false;
+      this.padFlare = false;
     }
     if (pad) {
       const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
@@ -217,6 +236,7 @@ export class Controls {
       this.look.pitch -= ry * LOOK_STICK_RATE * dt;
       this.padLocked = pad.buttons[11]?.pressed ?? false;
       this.padGun = pad.buttons[0]?.pressed ?? false;
+      this.padFlare = pad.buttons[3]?.pressed ?? false;
       const missileBtnDown = pad.buttons[1]?.pressed ?? false;
       if (missileBtnDown && !this.padMissileWas) this.missileQueued = true;
       this.padMissileWas = missileBtnDown;

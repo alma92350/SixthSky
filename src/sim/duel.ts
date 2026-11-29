@@ -9,6 +9,7 @@ import { GUN, gunSolution, hitChance } from './gun';
 import { hasLock, isAlive, makeFighter, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
 import { launchMissile, MISSILE, missilePos, missileVel, seekerSees, stepMissile, type Missile, type Side } from './missile';
 import { Rng } from './rng';
+import { decoyChance, FLARE, releaseFlare, stepFlare, type Flare } from './flare';
 
 export interface DuelSide {
   state: FlightState;
@@ -30,6 +31,8 @@ export type DuelEvent =
   | { type: 'launch'; by: Side }
   | { type: 'missile-hit'; by: Side }
   | { type: 'missile-miss'; by: Side }
+  | { type: 'flare'; by: Side }
+  | { type: 'decoyed'; by: Side } // `by` is the side whose flare fooled the missile
   | { type: 'kill'; by: Side; how: 'gun' | 'missile' | 'crash' };
 
 export interface DuelResult {
@@ -47,6 +50,7 @@ export interface Duel {
   a: Fighter;
   b: Fighter;
   missiles: Missile[];
+  flares: Flare[];
   nextMissileId: number;
   rng: Rng;
   hits: { a: number; b: number };
@@ -60,7 +64,7 @@ export interface Duel {
 const other = (s: Side): Side => (s === 'a' ? 'b' : 'a');
 
 export function createDuel(seed: number, a: Fighter, b: Fighter): Duel {
-  return { t: 0, a, b, missiles: [], nextMissileId: 1, rng: new Rng(seed ^ 0x5eed), hits: { a: 0, b: 0 }, events: [], result: null, lastDamage: { a: null, b: null } };
+  return { t: 0, a, b, missiles: [], flares: [], nextMissileId: 1, rng: new Rng(seed ^ 0x5eed), hits: { a: 0, b: 0 }, events: [], result: null, lastDamage: { a: null, b: null } };
 }
 
 /** What one side knows this step: enemy missiles coming at it, and its own still flying. */
@@ -105,6 +109,23 @@ function weapons(d: Duel, side: Side, cmd: Command, dt: number): void {
     me.missileCooldown = MISSILE.cooldown;
     d.events.push({ type: 'launch', by: side });
   }
+  me.flareCooldown = Math.max(0, me.flareCooldown - dt);
+  if (cmd.dropFlare && me.flares > 0 && me.flareCooldown === 0) {
+    d.flares.push(releaseFlare(me.state));
+    me.flares -= 1;
+    me.flareCooldown = FLARE.cooldown;
+    d.events.push({ type: 'flare', by: side });
+    // Each enemy missile tracking this jet gets one chance to be fooled by this flare.
+    for (const m of d.missiles) {
+      if (m.done || !m.guided || m.target !== side) continue;
+      const p = decoyChance(m, me.state);
+      m.flaresSeen += 1;
+      if (d.rng.next() < p) {
+        m.guided = false;
+        d.events.push({ type: 'decoyed', by: side });
+      }
+    }
+  }
   const hits = fireGun(me, enemy, cmd.fire, dt, d.rng);
   if (hits > 0) {
     d.hits[side] += hits;
@@ -142,6 +163,7 @@ export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): voi
     } else if (m.done) d.events.push({ type: 'missile-miss', by: m.owner });
   }
   d.missiles = d.missiles.filter((m) => !m.done);
+  d.flares = d.flares.filter((f) => stepFlare(f, dt));
   d.t += dt;
 
   const aliveA = isAlive(d.a);

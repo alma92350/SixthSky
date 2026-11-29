@@ -28,6 +28,8 @@ export class World {
   private readonly tmpC = new THREE.Vector3();
   private readonly pathDir = new THREE.Vector3(0, 0, -1);
   private readonly missileMeshes: THREE.Object3D[] = [];
+  private readonly flareMeshes: THREE.Mesh[] = [];
+  private readonly flareGeo = new THREE.IcosahedronGeometry(1, 0);
   private readonly blast = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }));
   private blastAge = 0;
 
@@ -177,6 +179,23 @@ export class World {
       mesh.position.set(m.x, m.y, m.z);
       this.tmpA.set(m.x + m.vx, m.y + m.vy, m.z + m.vz);
       mesh.lookAt(this.tmpA);
+    });
+  }
+
+  /** Shows burning flares (a pool of bright points that fade as they burn out). */
+  setFlares(list: readonly { x: number; y: number; z: number; age: number }[]): void {
+    while (this.flareMeshes.length < list.length) {
+      const m = new THREE.Mesh(this.flareGeo, new THREE.MeshBasicMaterial({ color: 0xfff1b8, transparent: true }));
+      this.flareMeshes.push(m);
+      this.scene.add(m);
+    }
+    this.flareMeshes.forEach((mesh, i) => {
+      const f = list[i];
+      mesh.visible = !!f;
+      if (!f) return;
+      mesh.position.set(f.x, f.y, f.z);
+      mesh.scale.setScalar(6 + f.age * 4);
+      (mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - f.age / 3);
     });
   }
 

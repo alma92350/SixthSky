@@ -88,6 +88,24 @@ for (const [name, ctxOpts] of [
   await page.waitForTimeout(100);
   check((await ammoOf()) < before, `${name}: holding the trigger fires the gun (${before} -> ${await ammoOf()})`);
 
+  // Flares: holding C (desktop) or FLR (phone) releases them, rate-limited.
+  const flaresOf = async () => Number((await page.locator('#hud-weapons').textContent()).match(/FLR (\d+)/)[1]);
+  const flaresBefore = await flaresOf();
+  if (name === 'desktop') {
+    await page.keyboard.down('KeyC');
+    await page.waitForTimeout(900);
+    await page.keyboard.up('KeyC');
+  } else {
+    const fl = await page.locator('#flare').boundingBox();
+    await page.mouse.move(fl.x + fl.width / 2, fl.y + fl.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(900);
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(100);
+  const flaresAfter = await flaresOf();
+  check(flaresAfter < flaresBefore && flaresAfter >= flaresBefore - 4, `${name}: holding flares releases a few (${flaresBefore} -> ${flaresAfter})`);
+
   // Pause freezes the fight (the altitude readout stops changing); resume continues.
   await page.click('#pause');
   check(await page.locator('#paused').isVisible(), `${name}: pause panel shows`);
