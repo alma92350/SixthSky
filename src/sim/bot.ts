@@ -1,0 +1,161 @@
+/**
+ * AI pilot for the Duel. It flies with the same flight model and the same stick/throttle inputs as a
+ * player, so it can never do anything a player cannot.
+ *
+ * Every `reaction` seconds it picks a mode from the geometry:
+ *  - recover: low and descending: roll wings level and pull out
+ *  - defend:  the enemy's nose is on us from behind: break turn into him at full power
+ *  - pursue:  far away: point at him (pure pursuit)
+ *  - lag:     close and closing fast with a big angle off: aim behind him to avoid an overshoot
+ *  - lead:    in gun range: point the nose where he will be when the bullets arrive, and fire
+ * Then every step it steers toward that mode's aim point: roll to put the aim point in the lift plane,
+ * pull with a feed-forward of the G needed to follow it plus a correction on the remaining angle.
+ *
+ * Deterministic: all randomness (aim noise, reaction jitter) comes from its own seeded Rng, and all state
+ * is in `memory`, plain data that can be snapshotted.
+ */
+import { aeroG, G, type Airframe, type AssistLevel, type FlightState } from '../flight/model';
+import { GUN, gunSolution } from './gun';
+import type { Command, Fighter, Pilot } from './fighter';
+import { Rng } from './rng';
+import { add, angleBetween, len, noseOf, positionOf, scale, sub, toBody, unit, v3, velocityOf, type V3 } from './vec';
+
+export type BotMode = 'pursue' | 'lead' | 'lag' | 'defend' | 'recover';
+
+export interface BotSkill {
+  reaction: number; // s between mode decisions
+  aimNoise: number; // rad: random error added to the aim point
+  fireCone: number; // rad: fires when the gun error is below this
+  pullGain: number; // stick per rad of remaining angle
+  assist: AssistLevel;
+}
+
+export const BOT_VETERAN: BotSkill = { reaction: 0.35, aimNoise: 0.003, fireCone: 0.03, pullGain: 3, assist: 'standard' };
+export const BOT_ROOKIE: BotSkill = { reaction: 0.8, aimNoise: 0.012, fireCone: 0.05, pullGain: 2, assist: 'assisted' };
+
+export interface BotMemory {
+  mode: BotMode;
+  nextDecision: number; // s until the next mode decision
+  noise: V3; // current aim offset (unit-sphere tangent), refreshed with each decision
+  lastAimDir: V3 | null; // to measure how fast the aim point moves across the sky
+  rngState: number;
+}
+
+const RECOVER_FLOOR = 650; // m: predicted altitude that triggers a pull-out
+const RECOVER_LOOKAHEAD = 6; // s
+const GUN_ZONE = 1800; // m: inside this, try for a gun solution
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+export class Bot implements Pilot {
+  readonly memory: BotMemory;
+  private readonly rng: Rng;
+
+  constructor(
+    seed: number,
+    readonly skill: BotSkill = BOT_VETERAN,
+  ) {
+    this.rng = new Rng(seed);
+    this.memory = { mode: 'pursue', nextDecision: 0, noise: v3(0, 0, 0), lastAimDir: null, rngState: this.rng.state };
+  }
+
+  decide(self: Fighter, enemy: Fighter, dt: number): Command {
+    const s = self.state;
+    const e = enemy.state;
+    const m = this.memory;
+
+    m.nextDecision -= dt;
+    if (m.nextDecision <= 0) {
+      m.mode = chooseMode(s, e, m.mode);
+      m.nextDecision = this.skill.reaction * this.rng.range(0.8, 1.2);
+      const a = this.rng.range(0, Math.PI * 2);
+      const r = this.skill.aimNoise * this.rng.next();
+      m.noise = v3(Math.cos(a) * r, Math.sin(a) * r, 0);
+    }
+
+    const aim = aimPoint(m.mode, s, e);
+    const toAim = unit(sub(aim, positionOf(s)));
+    // Noise nudges the aim direction sideways/up in the airframe's frame.
+    const local = toBody(s, toAim);
+    const noisy = unit(v3(local.x + m.noise.x, local.y + m.noise.y, local.z));
+
+    // How fast the aim point sweeps across the sky: the turn rate we need to follow it.
+    const losRate = m.lastAimDir ? angleBetween(m.lastAimDir, toAim) / dt : 0;
+    m.lastAimDir = toAim;
+
+    const input = steer(s, self.airframe, noisy, losRate, this.skill, m.mode);
+    const sol = gunSolution(s, e);
+    // Power: when chasing, close fast from far away and slow the closure near gun range, so it neither
+    // falls behind nor flies past him.
+    if (m.mode === 'lead' || m.mode === 'pursue') {
+      const closure = -dotRel(sub(positionOf(e), positionOf(s)), sub(velocityOf(e), velocityOf(s))) / (sol.range || 1);
+      const wanted = clamp((sol.range - 450) * 0.12, -20, 200);
+      input.throttle = clamp(0.6 + (wanted - closure) * 0.03, 0, 1);
+    }
+    const fire = m.mode === 'lead' && self.ammo > 0 && sol.range < GUN.range && sol.error < this.skill.fireCone;
+    m.rngState = this.rng.state;
+    return { input, fire };
+  }
+}
+
+/** Picks what to do from the geometry alone. */
+export function chooseMode(s: FlightState, e: FlightState, previous: BotMode = 'pursue'): BotMode {
+  const predictedAlt = s.y + s.fy * s.speed * RECOVER_LOOKAHEAD;
+  if (s.y < RECOVER_FLOOR * 0.6 || predictedAlt < RECOVER_FLOOR) return 'recover';
+  // Once pulling out, keep at it until actually climbing away from the water.
+  if (previous === 'recover' && (s.fy < 0.1 || s.y < RECOVER_FLOOR)) return 'recover';
+
+  const rel = sub(positionOf(e), positionOf(s));
+  const range = len(rel);
+  const toEnemy = unit(rel);
+  const myOff = angleBetween(noseOf(s), toEnemy); // how far my nose is from him
+  const hisOff = angleBetween(noseOf(e), scale(toEnemy, -1)); // how far his nose is from me
+  if (hisOff < 0.5 && range < 2500 && myOff > 1.2) return 'defend';
+
+  if (range > GUN_ZONE * 1.5) return 'pursue';
+  const closure = -dotRel(rel, sub(velocityOf(e), velocityOf(s))) / (range || 1);
+  if (range < 1500 && closure > 120 && myOff > 0.45) return 'lag';
+  return range < GUN_ZONE ? 'lead' : 'pursue';
+}
+
+const dotRel = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+
+function aimPoint(mode: BotMode, s: FlightState, e: FlightState): V3 {
+  const me = positionOf(s);
+  const him = positionOf(e);
+  switch (mode) {
+    case 'recover': {
+      // Wings level and nose above the horizon, keeping the current heading.
+      const h = unit(v3(s.fx, 0, s.fz));
+      return add(me, add(scale(h, 1000), v3(0, 700, 0)));
+    }
+    case 'lag':
+      return sub(him, scale(velocityOf(e), 1.5));
+    case 'lead': {
+      const sol = gunSolution(s, e);
+      return add(me, scale(sol.leadDir, sol.range));
+    }
+    default:
+      return him; // pursue and defend both turn toward him
+  }
+}
+
+/** Stick and throttle that bring the nose onto `dir` (unit vector in airframe axes). */
+function steer(s: FlightState, af: Airframe, dir: V3, losRate: number, skill: BotSkill, mode: BotMode): Command['input'] {
+  // Roll so the aim point sits "above" the canopy, in the lift plane. A small upward bias avoids
+  // flipping inverted to push when the aim point is just below the nose: pulling is stronger than pushing.
+  const rollErr = Math.atan2(dir.x, dir.y + 0.08);
+  const roll = clamp(rollErr * 1.1, -1, 1);
+
+  // Angle still to go in the lift plane, and the G needed to keep up with the moving aim point.
+  const offPlane = Math.atan2(Math.hypot(dir.x, dir.y) * Math.max(0, Math.cos(rollErr)), dir.z);
+  const nNeeded = (s.speed * losRate) / G + s.uy;
+  const gLimit = Math.min(af.maxG, aeroG(s.speed, af) * af.alphaProtect);
+  const feedForward = nNeeded >= 1 ? (nNeeded - 1) / Math.max(0.1, gLimit - 1) : (nNeeded - 1) / (1 - af.minG);
+  let pitch = clamp(feedForward + skill.pullGain * offPlane, -0.6, 1);
+  if (mode === 'defend' || (mode === 'recover' && Math.abs(rollErr) < 0.6)) pitch = 1;
+  // While still rolling toward the aim point, ease off the pull (except when breaking).
+  if (mode !== 'defend' && Math.abs(rollErr) > 1.2) pitch = Math.min(pitch, 0.3);
+
+  return { pitch, roll, throttle: 1, assist: skill.assist };
+}
