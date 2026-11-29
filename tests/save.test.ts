@@ -39,6 +39,16 @@ describe('saves', () => {
     expect(r.save.settings.assist).toBe('assisted');
   });
 
+  it('migrates a v1 save to v2, keeping its data and adding Duel results', () => {
+    const v1 = { version: 1, createdAt: '2026-11-28T00:00:00.000Z', pilot: { callsign: 'Viper', level: 3, xp: 250 }, stats: { flights: 12, flightSeconds: 900, lastExportAt: null } };
+    const r = deserialize(JSON.stringify(v1));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.save.version).toBe(2);
+    expect(r.save.pilot).toEqual({ callsign: 'Viper', level: 3, xp: 250 });
+    expect(r.save.stats).toEqual({ flights: 12, flightSeconds: 900, lastExportAt: null, duelsWon: 0, duelsLost: 0 });
+  });
+
   it('clamps out-of-range settings', () => {
     const r = deserialize(JSON.stringify({ version: 1, settings: { sensitivity: 99 } }));
     expect(r.ok && r.save.settings.sensitivity).toBe(2);

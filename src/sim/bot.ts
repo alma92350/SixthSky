@@ -4,10 +4,12 @@
  *
  * Every `reaction` seconds it picks a mode from the geometry:
  *  - recover: low and descending: roll wings level and pull out
+ *  - evade:   an enemy missile is coming: turn hard to put it on the beam (it must turn hardest then)
  *  - defend:  the enemy's nose is on us from behind: break turn into him at full power
  *  - pursue:  far away: point at him (pure pursuit)
  *  - lag:     close and closing fast with a big angle off: aim behind him to avoid an overshoot
  *  - lead:    in gun range: point the nose where he will be when the bullets arrive, and fire
+ * With a missile lock in range (and none of its own already flying) it launches one.
  * Then every step it steers toward that mode's aim point: roll to put the aim point in the lift plane,
  * pull with a feed-forward of the G needed to follow it plus a correction on the remaining angle.
  *
@@ -16,11 +18,11 @@
  */
 import { aeroG, G, type Airframe, type AssistLevel, type FlightState } from '../flight/model';
 import { GUN, gunSolution } from './gun';
-import type { Command, Fighter, Pilot } from './fighter';
+import { hasLock, NO_CONTEXT, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
 import { Rng } from './rng';
 import { add, angleBetween, len, noseOf, positionOf, scale, sub, toBody, unit, v3, velocityOf, type V3 } from './vec';
 
-export type BotMode = 'pursue' | 'lead' | 'lag' | 'defend' | 'recover';
+export type BotMode = 'pursue' | 'lead' | 'lag' | 'defend' | 'recover' | 'evade';
 
 export interface BotSkill {
   reaction: number; // s between mode decisions
@@ -59,21 +61,21 @@ export class Bot implements Pilot {
     this.memory = { mode: 'pursue', nextDecision: 0, noise: v3(0, 0, 0), lastAimDir: null, rngState: this.rng.state };
   }
 
-  decide(self: Fighter, enemy: Fighter, dt: number): Command {
+  decide(self: Fighter, enemy: Fighter, dt: number, ctx: PilotContext = NO_CONTEXT): Command {
     const s = self.state;
     const e = enemy.state;
     const m = this.memory;
 
     m.nextDecision -= dt;
     if (m.nextDecision <= 0) {
-      m.mode = chooseMode(s, e, m.mode);
+      m.mode = chooseMode(s, e, m.mode, ctx.incoming);
       m.nextDecision = this.skill.reaction * this.rng.range(0.8, 1.2);
       const a = this.rng.range(0, Math.PI * 2);
       const r = this.skill.aimNoise * this.rng.next();
       m.noise = v3(Math.cos(a) * r, Math.sin(a) * r, 0);
     }
 
-    const aim = aimPoint(m.mode, s, e);
+    const aim = aimPoint(m.mode, s, e, ctx.incoming);
     const toAim = unit(sub(aim, positionOf(s)));
     // Noise nudges the aim direction sideways/up in the airframe's frame.
     const local = toBody(s, toAim);
@@ -83,7 +85,9 @@ export class Bot implements Pilot {
     const losRate = m.lastAimDir ? angleBetween(m.lastAimDir, toAim) / dt : 0;
     m.lastAimDir = toAim;
 
-    const input = steer(s, self.airframe, noisy, losRate, this.skill, m.mode);
+    // Evading: steer normally while running, break (full pull) only in the last second.
+    const steerMode: BotMode = m.mode === 'evade' ? (evadePlan(s, ctx.incoming)?.breakNow ? 'evade' : 'pursue') : m.mode;
+    const input = steer(s, self.airframe, noisy, losRate, this.skill, steerMode);
     const sol = gunSolution(s, e);
     // Power: when chasing, close fast from far away and slow the closure near gun range, so it neither
     // falls behind nor flies past him.
@@ -93,17 +97,22 @@ export class Bot implements Pilot {
       input.throttle = clamp(0.6 + (wanted - closure) * 0.03, 0, 1);
     }
     const fire = m.mode === 'lead' && self.ammo > 0 && sol.range < GUN.range && sol.error < this.skill.fireCone;
+    // One missile at a time, from a sensible range, while attacking, and only from behind his wing line:
+    // until flares exist (FR-09) a head-on shot would leave a player no way out.
+    const behindHim = dotRel(velocityOf(e), sub(positionOf(s), positionOf(e))) < 0;
+    const fireMissile = (m.mode === 'lead' || m.mode === 'pursue') && behindHim && hasLock(self) && self.missiles > 0 && ctx.ownMissilesInFlight === 0 && sol.range > 900 && sol.range < 3600;
     m.rngState = this.rng.state;
-    return { input, fire };
+    return { input, fire, fireMissile };
   }
 }
 
 /** Picks what to do from the geometry alone. */
-export function chooseMode(s: FlightState, e: FlightState, previous: BotMode = 'pursue'): BotMode {
+export function chooseMode(s: FlightState, e: FlightState, previous: BotMode = 'pursue', incoming: PilotContext['incoming'] = []): BotMode {
   const predictedAlt = s.y + s.fy * s.speed * RECOVER_LOOKAHEAD;
   if (s.y < RECOVER_FLOOR * 0.6 || predictedAlt < RECOVER_FLOOR) return 'recover';
   // Once pulling out, keep at it until actually climbing away from the water.
   if (previous === 'recover' && (s.fy < 0.1 || s.y < RECOVER_FLOOR)) return 'recover';
+  if (nearestThreat(s, incoming)) return 'evade';
 
   const rel = sub(positionOf(e), positionOf(s));
   const range = len(rel);
@@ -120,10 +129,47 @@ export function chooseMode(s: FlightState, e: FlightState, previous: BotMode = '
 
 const dotRel = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
-function aimPoint(mode: BotMode, s: FlightState, e: FlightState): V3 {
+const EVADE_RANGE = 5000; // m: react to missiles closer than this
+const BREAK_TIME = 1.3; // s to impact: switch from running to a last-ditch break
+
+function nearestThreat(s: FlightState, incoming: PilotContext['incoming']): PilotContext['incoming'][number] | null {
+  let best: PilotContext['incoming'][number] | null = null;
+  let bestD = EVADE_RANGE;
+  for (const m of incoming) {
+    const dist = len(sub(m.pos, positionOf(s)));
+    if (dist < bestD) {
+      bestD = dist;
+      best = m;
+    }
+  }
+  return best;
+}
+
+/**
+ * Missile defence. Until the last moment: run, nose slightly low on full power, so the missile burns its
+ * energy. About a second before impact: break hard across its path (put it on the beam), where it has to
+ * turn hardest and is most likely to overshoot. Breaking earlier only gives it time to correct.
+ */
+export function evadePlan(s: FlightState, incoming: PilotContext['incoming']): { aim: V3; breakNow: boolean } | null {
+  const threat = nearestThreat(s, incoming);
+  if (!threat) return null;
+  const me = positionOf(s);
+  const rel = sub(threat.pos, me);
+  const dist = len(rel);
+  const closure = -((rel.x * (threat.vel.x - s.fx * s.speed) + rel.y * (threat.vel.y - s.fy * s.speed) + rel.z * (threat.vel.z - s.fz * s.speed)) / (dist || 1));
+  const los = unit(rel);
+  if (dist / Math.max(50, closure) > BREAK_TIME) return { aim: add(me, add(scale(unit(v3(-los.x, 0, -los.z)), 1000), v3(0, -60, 0))), breakNow: false };
+  let side = unit(v3(-los.z, 0, los.x));
+  if (side.x * s.fx + side.z * s.fz < 0) side = scale(side, -1);
+  return { aim: add(me, add(scale(side, 1000), v3(0, -120, 0))), breakNow: true };
+}
+
+function aimPoint(mode: BotMode, s: FlightState, e: FlightState, incoming: PilotContext['incoming'] = []): V3 {
   const me = positionOf(s);
   const him = positionOf(e);
   switch (mode) {
+    case 'evade':
+      return evadePlan(s, incoming)?.aim ?? him;
     case 'recover': {
       // Wings level and nose above the horizon, keeping the current heading.
       const h = unit(v3(s.fx, 0, s.fz));
@@ -153,9 +199,10 @@ function steer(s: FlightState, af: Airframe, dir: V3, losRate: number, skill: Bo
   const gLimit = Math.min(af.maxG, aeroG(s.speed, af) * af.alphaProtect);
   const feedForward = nNeeded >= 1 ? (nNeeded - 1) / Math.max(0.1, gLimit - 1) : (nNeeded - 1) / (1 - af.minG);
   let pitch = clamp(feedForward + skill.pullGain * offPlane, -0.6, 1);
-  if (mode === 'defend' || (mode === 'recover' && Math.abs(rollErr) < 0.6)) pitch = 1;
+  const breaking = mode === 'defend' || mode === 'evade';
+  if (breaking || (mode === 'recover' && Math.abs(rollErr) < 0.6)) pitch = 1;
   // While still rolling toward the aim point, ease off the pull (except when breaking).
-  if (mode !== 'defend' && Math.abs(rollErr) > 1.2) pitch = Math.min(pitch, 0.3);
+  if (!breaking && Math.abs(rollErr) > 1.2) pitch = Math.min(pitch, 0.3);
 
   return { pitch, roll, throttle: 1, assist: skill.assist };
 }
