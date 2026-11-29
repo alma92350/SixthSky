@@ -1,6 +1,7 @@
 import { makeState, RONIN, WARDEN } from '../src/flight/model';
 import { Bot } from '../src/sim/bot';
 import { createDuel, entity, pilotContext, stepDuel, type Duel } from '../src/sim/duel';
+import { launchMissile } from '../src/sim/missile';
 import { makeFighter, type Command } from '../src/sim/fighter';
 import { RONIN_SENSORS, trackLevel, WARDEN_SENSORS } from '../src/sim/sensors';
 
@@ -94,7 +95,8 @@ describe('enemy drones (stage 2)', () => {
     let closest = Infinity;
     let fired = false;
     while (!d.result && d.t < 90) {
-      stepDuel(d, cruise({ radar: true }), cruise({ droneOrder: d.t === 0 ? 'attack' : undefined, radar: true }), DT);
+      // The player's own Wisps hold fire, so this measures the enemy drone's attack alone.
+      stepDuel(d, cruise({ radar: true, droneWeaponsFree: false }), cruise({ droneOrder: d.t === 0 ? 'attack' : undefined, radar: true }), DT);
       const b1 = entity(d, 'b1');
       if (b1) closest = Math.min(closest, dist(b1.state, d.a.state));
       if (d.events.some((e) => (e.type === 'gun-hit' || e.type === 'missile-hit') && e.by === 'b')) fired = true;
@@ -125,5 +127,59 @@ describe('enemy drones (stage 2)', () => {
     d.drones.find((x) => x.id === 'b1')!.f.state = makeState({ x: 200, y: d.a.state.y, z: d.a.state.z - 4000, heading: Math.PI, speed: 230 });
     for (let i = 0; i < 30 * 3; i++) stepDuel(d, cruise({ radar: true }), cruise(), DT);
     expect(d.a.targetId).toBe('b1');
+  });
+});
+
+describe('Skirmish squadrons (stage 2)', () => {
+  const squad = (jetsB: number, dronesB: number): Duel =>
+    createDuel(3, makeFighter(makeState({ z: 15000, speed: 250 }), WARDEN, WARDEN_SENSORS), makeFighter(makeState({ x: 300, z: -15000, heading: Math.PI, speed: 250 }), RONIN, RONIN_SENSORS), { dronesA: 2, jetsB, dronesB, kind: 'skirmish' });
+
+  it('the enemy squadron is the leader, its wingman jets, then its drones', () => {
+    const d = squad(2, 1);
+    expect(d.drones.filter((x) => x.side === 'b').map((x) => [x.id, !!x.jet])).toEqual([['b1', true], ['b2', true], ['b3', false]]);
+    const jet = d.drones.find((x) => x.id === 'b1')!.f;
+    expect(jet.health).toBe(100);
+    expect(jet.airframe).toBe(RONIN);
+  });
+
+  it('downing the leader is a kill but not the end while a wingman jet flies; the last jet ends it', () => {
+    const d = squad(1, 1);
+    d.b.health = 0;
+    stepDuel(d, cruise(), cruise(), DT);
+    expect(d.events.some((e) => e.type === 'kill' && e.by === 'a')).toBe(true);
+    expect(d.result).toBeNull();
+    // Shrikes do not keep the fight going; the last wingman jet does.
+    d.drones.find((x) => x.id === 'b1')!.f.health = 0;
+    stepDuel(d, cruise(), cruise(), DT);
+    expect(d.result?.winner).toBe('a');
+  });
+
+  it('the player going down ends a Skirmish as a loss', () => {
+    const d = squad(2, 2);
+    d.a.health = 0;
+    stepDuel(d, cruise(), cruise(), DT);
+    expect(d.result?.winner).toBe('b');
+  });
+
+  it('wingman jets go for the player on their own', () => {
+    const d = squad(1, 0);
+    const start = dist(d.drones.find((x) => x.id === 'b1')!.f.state, d.a.state);
+    for (let i = 0; i < 30 * 40 && !d.result; i++) stepDuel(d, cruise({ radar: true, droneWeaponsFree: false }), cruise({ radar: true }), DT);
+    const b1 = entity(d, 'b1');
+    expect(b1).toBeDefined();
+    expect(dist(b1!.state, d.a.state)).toBeLessThan(start / 3);
+  });
+});
+
+describe('AI wingmen defend themselves', () => {
+  it('a drone with a missile coming releases countermeasures and turns away from its path', () => {
+    const d = createDuel(4, makeFighter(makeState({ z: 20000, speed: 250 }), WARDEN, WARDEN_SENSORS), makeFighter(makeState({ x: 300, z: -20000, heading: Math.PI, speed: 250 }), RONIN, RONIN_SENSORS), { dronesB: 1 });
+    const b1 = d.drones.find((x) => x.id === 'b1')!;
+    const shooter = makeState({ x: b1.f.state.x, y: b1.f.state.y, z: b1.f.state.z + 4000, heading: Math.PI, speed: 250 });
+    const m = launchMissile(99, 'a', 'b1', shooter, 'ir');
+    d.missiles.push(m);
+    const flaresBefore = b1.f.flares;
+    for (let i = 0; i < 30; i++) stepDuel(d, cruise(), cruise(), DT);
+    expect(b1.f.flares).toBeLessThan(flaresBefore);
   });
 });

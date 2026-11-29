@@ -16,7 +16,7 @@ import { pullOutHeight, steerNose } from './bot';
 import type { Command } from './fighter';
 import { hasLock } from './fighter';
 import { GUN, gunSolution } from './gun';
-import { entity, type Drone, type Duel } from './duel';
+import { entity, pilotContext, type Drone, type Duel } from './duel';
 import { TRACK } from './sensors';
 import { add, len, positionOf, scale, sub, toBody, unit, v3, type V3 } from './vec';
 
@@ -66,7 +66,24 @@ export function droneCommand(d: Duel, dr: Drone, _dt: number): Command {
     return { input: flyTo(dr, add(me, add(scale(h, 1000), v3(0, 800, 0))), 1), fire: false, radar: true };
   }
 
+  // Missile coming: release countermeasures and turn across its path (the beam), unless about to hit the sea.
+  const incoming = pilotContext(d, dr.id).incoming;
+  if (incoming.length > 0) {
+    const m = incoming[0]!;
+    const toMissile = unit(sub(m.pos, me));
+    if (len(sub(m.pos, me)) < 8000) {
+      const beam = unit(v3(-toMissile.z, 0, toMissile.x));
+      const h = v3(s.fx, 0, s.fz);
+      const side = beam.x * h.x + beam.z * h.z >= 0 ? 1 : -1; // the beam side closest to where it is heading
+      return { input: flyTo(dr, add(me, scale(beam, 3000 * side)), 1), fire: false, dropFlare: true, radar: true };
+    }
+  }
+
   let order = orders.order;
+  // Wingman jets (Skirmish squadrons) are fighter pilots: they go for the enemy as soon as they know where he
+  // is. Anyone whose leader is down fights on.
+  const leaderDown = d[dr.side].health <= 0 || d[dr.side].state.crashed;
+  if ((dr.jet || leaderDown) && enemy && orders.weaponsFree) order = 'attack';
   // A screen that sees the threat close to its leader turns into an attack (if allowed to shoot).
   if (order === 'screen' && enemy && len(sub(enemy.pos, lead)) < ENGAGE_NEAR_LEADER && orders.weaponsFree) order = 'attack';
 

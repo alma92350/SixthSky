@@ -218,6 +218,21 @@ for (const [name, ctxOpts] of [
   await ctx.close();
 }
 
+// Skirmish (stage 2): the squadron mode starts, the HUD counts enemy jets, and nothing throws.
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(base);
+  check((await page.locator('#skirmish').textContent()).includes('jets'), 'skirmish: menu offers a Skirmish with its squadron size');
+  await page.click('#skirmish');
+  await page.waitForTimeout(2500);
+  check(/JETS LEFT/.test(await page.locator('#hud-sensors').textContent()), 'skirmish: HUD counts the enemy jets left');
+  check(errors.length === 0, `skirmish: no page errors ${errors.join(' | ')}`);
+  await ctx.close();
+}
+
 await browser.close();
 server?.kill();
 process.exit(failures ? 1 : 0);

@@ -3,6 +3,15 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.11.0 — 2026-11-29
+
+Stage 2, part 2: Skirmish.
+
+- **New mode: Skirmish** (menu). You and your two Wisps against a whole enemy squadron: the Ronin leader, its wingman jets and Shrike drones. Down every enemy jet to win; downing the leader is a kill, but his wingmen fight on. The squadron grows with the difficulty: Trainee 2 jets (wingman guns only), Rookie 2 jets + 1 Shrike, Veteran 3 jets + 1 Shrike, Ace 3 jets + 2 Shrikes.
+- The HUD counts the enemy jets left; the result shows how many enemy aircraft you brought down. A Skirmish gives XP but does not count in your Duel record.
+- **AI wingmen now defend themselves** (yours and the enemy's): with a missile coming they release flares and chaff and turn across its path.
+- Fixed: the menu hint now says the launch zone bar is left of the altitude box.
+
 ## 0.10.0 — 2026-11-29
 
 Stage 2 (alpha content), part 1: enemy drones and the missile launch zone.

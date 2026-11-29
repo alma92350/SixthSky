@@ -68,6 +68,17 @@ const bogeyDir = { x: 0, y: 0, z: -1 };
 /** Enemy drones by difficulty (stage 2): the Ronin brings its own wingmen from Rookie up. */
 const ENEMY_DRONES = { trainee: 0, rookie: 1, veteran: 2, ace: 2 } as const;
 
+/** Skirmish squadrons by difficulty (stage 2): the Ronin leader plus wingman jets and Shrikes. */
+const SQUADRON = {
+  trainee: { jetsB: 1, dronesB: 0, jetsGunOnly: true },
+  rookie: { jetsB: 1, dronesB: 1, jetsGunOnly: false },
+  veteran: { jetsB: 2, dronesB: 1, jetsGunOnly: false },
+  ace: { jetsB: 2, dronesB: 2, jetsGunOnly: false },
+} as const;
+/** What the player flies against the AI: a Duel (one Ronin) or a Skirmish (a whole squadron). */
+type Game = 'duel' | 'skirmish';
+let game: Game = 'duel';
+
 let duel: Duel = newDuel(1);
 let ai = new Bot(1);
 // Peer-to-peer Duel (FR-14): 'ai' = against the bot; 'host' runs the fight for a friend (who flies the Ronin);
@@ -92,9 +103,11 @@ function newP2PDuel(): Duel {
   return createDuel(1, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS));
 }
 
+
 function newDuel(seed: number): Duel {
   const start = initialState();
-  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), { dronesA: 2, dronesB: ENEMY_DRONES[save.settings.difficulty] });
+  const opts = game === 'skirmish' ? { dronesA: 2, ...SQUADRON[save.settings.difficulty], kind: 'skirmish' as const } : { dronesA: 2, dronesB: ENEMY_DRONES[save.settings.difficulty] };
+  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), opts);
 }
 
 /** Puts the enemy 20 km ahead, coming head-on: far enough that the fight starts with finding him (FR-05). */
@@ -135,13 +148,14 @@ function persist(): void {
 }
 
 /** Banks the flight time and XP into the save; a won duel adds a bonus. */
-function bankFlight(outcome: 'won' | 'lost' | 'none'): void {
+/** `countsAsDuel`: a Skirmish adds XP but not to the Duel record. */
+function bankFlight(outcome: 'won' | 'lost' | 'none', countsAsDuel = true): void {
   save.stats.flights += 1;
   save.stats.flightSeconds += Math.round(flightSeconds);
   save.pilot.xp += Math.floor(flightSeconds / 10) + (outcome === 'won' ? 50 : 0);
   save.pilot.level = 1 + Math.floor(save.pilot.xp / 100);
-  if (outcome === 'won') save.stats.duelsWon += 1;
-  if (outcome === 'lost') save.stats.duelsLost += 1;
+  if (outcome === 'won' && countsAsDuel) save.stats.duelsWon += 1;
+  if (outcome === 'lost' && countsAsDuel) save.stats.duelsLost += 1;
   persist();
 }
 
@@ -170,12 +184,17 @@ function showResult(): void {
   const won = r.winner === my;
   const lost = r.winner === op || (r.winner === null && r.reason !== 'timeout');
   const foe = mode === 'ai' ? ENEMY_JET : my === 'a' ? `friend's ${ENEMY_JET}` : `friend's ${PLAYER_JET}`;
-  bankFlight(won ? 'won' : lost ? 'lost' : 'none');
+  bankFlight(won ? 'won' : lost ? 'lost' : 'none', duel.kind === 'duel');
   const secs = Math.round(r.time);
   const weapon = r.reason === 'missile' ? 'with a missile' : 'with the gun';
   let title: string;
   let detail: string;
-  if (won) {
+  if (duel.kind === 'skirmish') {
+    const downed = duel.drones.filter((dr) => dr.side === op && !entity(duel, dr.id)).length + (isAlive(duel[op]) ? 0 : 1);
+    const total = duel.drones.filter((dr) => dr.side === op).length + 1;
+    title = won ? 'SQUADRON DOWN' : r.reason === 'crash' && r.winner === op ? 'CRASHED' : 'SHOT DOWN';
+    detail = `${downed} of ${total} enemy aircraft down in ${secs} s.`;
+  } else if (won) {
     title = 'VICTORY';
     detail = r.reason === 'crash' ? `The ${foe} flew into the sea after ${secs} s.` : `The ${foe} is down, ${weapon}, in ${secs} s.`;
   } else if (r.winner === op) {
@@ -193,7 +212,8 @@ function showResult(): void {
   $('result').hidden = false;
 }
 
-function startFlight(m: Mode = 'ai'): void {
+function startFlight(m: Mode = 'ai', g: Game = m === 'ai' ? game : 'duel'): void {
+  game = g;
   audio.start(); // always from a click or key press, as browsers require
   mode = m;
   my = m === 'guest' ? 'b' : 'a';
@@ -230,6 +250,8 @@ function isTouch(): boolean {
 function renderMenu(): void {
   $('pilot').textContent = `${save.pilot.callsign} · level ${save.pilot.level} · ${save.stats.flights} flights · duels ${save.stats.duelsWon}–${save.stats.duelsLost}`;
   $('fly').textContent = `Duel · ${DIFFICULTY_LABEL[save.settings.difficulty]}`;
+  const sq = SQUADRON[save.settings.difficulty];
+  $('skirmish').textContent = `Skirmish · ${1 + sq.jetsB} jets, ${sq.dronesB} drone${sq.dronesB === 1 ? '' : 's'}`;
   $('version').textContent = `v${APP_VERSION}`;
   $('install').hidden = isStandalone() || !canPromptInstall();
   $('install-ios').hidden = isStandalone() || !isIOS();
@@ -384,7 +406,7 @@ function frame(now: number): void {
   world.setBogey(duel[op].state);
   world.setMissiles(duel.missiles);
   world.setFlares(duel.flares);
-  world.setDrones(duel.drones.map((dr) => (entity(duel, dr.id) ? { state: dr.f.state, enemy: dr.side !== my } : null)));
+  world.setDrones(duel.drones.map((dr) => (entity(duel, dr.id) ? { state: dr.f.state, enemy: dr.side !== my, jet: !!dr.jet } : null)));
   world.tickEffects(dt);
 
   // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
@@ -448,7 +470,8 @@ function frame(now: number): void {
       threatArrow: flying && tgtAlive && level !== 'none' ? world.edgeArrow(world.directionTo(duel[my].track.pos), w, h) : null,
       contact: vague ? { x: vague.x, y: vague.y, radiusPx: vague.radiusPx } : null,
       track: tgtAlive ? level : 'none',
-      targetIsDrone: duel[my].targetId !== op,
+      targetIsDrone: !!duel.drones.find((dr) => dr.id === duel[my].targetId && !dr.jet),
+      enemiesLeft: duel.kind === 'skirmish' ? enemiesOf(duel, my).filter((id) => id === op || duel.drones.some((dr) => dr.id === id && dr.jet)).length - (isAlive(duel[op]) ? 0 : 1) : null,
       zone: tgtAlive && level !== 'none' && duel[my].radarMissiles > 0 ? launchZone(flight, duel[my].track.pos, duel[my].track.vel) : null,
       radarOn: duel[my].radarOn,
       spiked: flying && !!pilotContext(duel, my).spiked,
@@ -614,7 +637,8 @@ async function onSettingChange(el: HTMLInputElement | HTMLSelectElement): Promis
 }
 
 // Wiring
-$('fly').addEventListener('click', () => startFlight('ai'));
+$('fly').addEventListener('click', () => startFlight('ai', 'duel'));
+$('skirmish').addEventListener('click', () => startFlight('ai', 'skirmish'));
 $('fly-vr').addEventListener('click', () => void enterVr());
 $('vr').addEventListener('click', () => void enterVr());
 $('pause').addEventListener('click', () => setPaused(true));
