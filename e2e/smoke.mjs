@@ -248,6 +248,40 @@ for (const [name, ctxOpts] of [
   await ctx.close();
 }
 
+// Save transfer (FR-24): device 1 shows its progress as a QR link; device 2 opens the link and loads it.
+{
+  const one = await browser.newContext();
+  await one.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('sixthsky.save', JSON.stringify({ version: 7, pilot: { callsign: 'Kestrel', level: 4, xp: 330 }, academy: ['flight'] }));
+    }
+  });
+  const p1 = await one.newPage();
+  await p1.goto(base);
+  await p1.click('#open-transfer');
+  await p1.waitForTimeout(400);
+  const link = await p1.locator('#transfer-code').inputValue();
+  check(/#save=SX/.test(link) && (await p1.locator('#transfer-qr').getAttribute('src'))?.startsWith('data:image'), 'transfer: shows a QR code and a link with the save');
+  const two = await browser.newContext();
+  const p2 = await two.newPage();
+  const errors = [];
+  p2.on('pageerror', (e) => errors.push(String(e)));
+  let asked = '';
+  p2.on('dialog', (d) => {
+    asked = d.message();
+    void d.accept();
+  });
+  await p2.goto(link.replace(/^https?:\/\/[^/]+\/?/, base));
+  await p2.waitForTimeout(1200);
+  const got = await p2.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
+  check(/Kestrel, level 4/.test(asked) && got?.pilot?.callsign === 'Kestrel' && got?.academy?.[0] === 'flight', 'transfer: opening the link on another device loads the progress');
+  check(!(await p2.evaluate(() => location.hash)), 'transfer: the code is cleared from the address bar');
+  check(errors.length === 0, `transfer: no page errors ${errors.join(' | ')}`);
+  await one.close();
+  await two.close();
+}
+
 await browser.close();
 server?.kill();
 process.exit(failures ? 1 : 0);
