@@ -1,7 +1,12 @@
 import * as THREE from 'three';
+import type { HeadState } from '../flight/head';
 import { bodyBasis, type FlightState } from '../flight/model';
 
-/** Sea, islands, clouds, a cockpit fixed to the camera, and one orbiting bogey to look at. */
+/**
+ * Sea, islands, clouds, one orbiting bogey, and the cockpit.
+ * Scene graph: `airframe` (follows the jet) > cockpit meshes + `head` (the pilot's neck) > camera.
+ * The cockpit belongs to the airframe, so turning the head sweeps the canopy frame across the view.
+ */
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -10,6 +15,12 @@ export class World {
   private readonly bogey: THREE.Group;
   private bogeyAngle = 0;
   readonly bogeyPos = new THREE.Vector3();
+  /** Follows the jet: position at the pilot's eye, orientation of the airframe. */
+  readonly airframe = new THREE.Group();
+  /** The pilot's head, turned relative to the airframe. */
+  private readonly head = new THREE.Group();
+  /** World position of the pilot's eye. */
+  readonly eye = new THREE.Vector3();
   // Scratch objects reused every frame (no per-frame allocation on phones).
   private readonly basis = new THREE.Matrix4();
   private readonly tmpA = new THREE.Vector3();
@@ -37,8 +48,9 @@ export class World {
     this.addClouds();
     this.bogey = this.makeJet(0x6b6f76);
     this.scene.add(this.bogey);
-    this.camera.add(this.makeCockpit());
-    this.scene.add(this.camera);
+    this.head.add(this.camera);
+    this.airframe.add(this.makeCockpit(), this.head);
+    this.scene.add(this.airframe);
   }
 
   resize(w: number, h: number): void {
@@ -49,13 +61,14 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Moves the airframe (and so the eye) to the flight state, and the bogey along its orbit. */
   update(s: FlightState, dt: number): void {
-    this.camera.position.set(s.x, s.y + 1.2, s.z);
-    // The pilot's eye follows the airframe, whose nose is `alpha` off the flight path.
+    this.airframe.position.set(s.x, s.y + 1.2, s.z);
+    this.eye.copy(this.airframe.position);
+    // Airframe axes: x right, y up, z backward (the camera looks down -z).
     const b = bodyBasis(s);
     this.basis.makeBasis(this.tmpA.set(b.right.x, b.right.y, b.right.z), this.tmpB.set(b.up.x, b.up.y, b.up.z), this.tmpC.set(-b.forward.x, -b.forward.y, -b.forward.z));
-    this.camera.quaternion.setFromRotationMatrix(this.basis);
-    this.camera.updateMatrixWorld(); // so the HUD projections below use this frame's view
+    this.airframe.quaternion.setFromRotationMatrix(this.basis);
     this.pathDir.set(s.fx, s.fy, s.fz);
     // The sea follows the player so it never ends.
     this.sea.position.set(Math.round(s.x / 1000) * 1000, 0, Math.round(s.z / 1000) * 1000);
@@ -67,13 +80,28 @@ export class World {
     this.bogey.rotation.set(0, -this.bogeyAngle, -0.5, 'YXZ');
   }
 
+  /** Turns the head relative to the airframe, then refreshes matrices so HUD projections use this frame's view. */
+  setHead(h: HeadState): void {
+    this.head.rotation.set(h.pitch, -h.yaw, 0, 'YXZ'); // yaw is right-positive; three.js turns left for +y
+    this.airframe.updateMatrixWorld(true);
+  }
+
+  /** Unit vector from the pilot's eye to the bogey, in world axes. */
+  bogeyDirection(out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+    this.tmpA.copy(this.bogeyPos).sub(this.eye).normalize();
+    out.x = this.tmpA.x;
+    out.y = this.tmpA.y;
+    out.z = this.tmpA.z;
+    return out;
+  }
+
   render(): void {
     this.renderer.render(this.scene, this.camera);
   }
 
   /** Screen position (pixels) of the flight-path marker: where the jet is actually going. Null when behind the camera. */
   pathOnScreen(w: number, h: number): { x: number; y: number } | null {
-    this.tmpA.copy(this.camera.position).addScaledVector(this.pathDir, 1000).project(this.camera);
+    this.tmpA.copy(this.eye).addScaledVector(this.pathDir, 1000).project(this.camera);
     if (this.tmpA.z > 1) return null;
     return { x: ((this.tmpA.x + 1) / 2) * w, y: ((1 - this.tmpA.y) / 2) * h };
   }
@@ -82,7 +110,7 @@ export class World {
   bogeyOnScreen(w: number, h: number): { x: number; y: number; dist: number } | null {
     const p = this.tmpB.copy(this.bogeyPos).project(this.camera);
     if (p.z > 1) return null;
-    return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, dist: this.bogeyPos.distanceTo(this.camera.position) };
+    return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, dist: this.bogeyPos.distanceTo(this.eye) };
   }
 
   private addIslands(): void {
