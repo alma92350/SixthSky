@@ -34,7 +34,8 @@ node e2e/perf-probe.mjs "" 10   # frame times, draw calls, triangles, dynamic sc
 | Path | What it does | Notes |
 |---|---|---|
 | `src/main.ts` | Glue: menu, settings screen (`openSettings` / `onSettingChange`), pause (`setPaused`, also on tab hide), Duel loop (fixed 120 Hz `stepDuel`, player command from `Controls`, bot from `Bot`), result screen and Duel stats, save/export/import wiring, install button, update watcher, service worker registration | Will need splitting into `src/game/` (session, modes) as features grow |
-| `src/flight/model.ts` | Pure point-mass with full attitude: state holds the flight-path vector `f` and lift vector `u` (not Euler angles), plus angle of attack `alpha`, stall flag, G. Stick commands load factor; roll spins `u` about `f`; nose is `alpha` off the path (`bodyBasis`). Assist levels: assisted (auto-trim + AoA limiter), standard (AoA limiter), manual (stalls). `F47_GAME` and `J50_GAME` (thrust vectoring) are gameplay constants | `makeState`, `attitude`, `pathAttitude` convert to/from angles. No sideslip, spin or terrain collision yet |
+| `src/content/aircraft.ts` | Invented jet names and roles shown to the player (`PLAYER_JET`, `ENEMY_JET`) | The only place names live; never use real names |
+| `src/flight/model.ts` | Pure point-mass with full attitude: state holds the flight-path vector `f` and lift vector `u` (not Euler angles), plus angle of attack `alpha`, stall flag, G. Stick commands load factor; roll spins `u` about `f`; nose is `alpha` off the path (`bodyBasis`). Assist levels: assisted (auto-trim + AoA limiter), standard (AoA limiter), manual (stalls). `WARDEN` and `RONIN` (thrust vectoring) are gameplay airframe constants | `makeState`, `attitude`, `pathAttitude` convert to/from angles. No sideslip, spin or terrain collision yet |
 | `src/flight/head.ts` | Pure head model: yaw/pitch relative to the airframe, neck limits (`PILOT_NECK`), `updateHead` (padlock chase with a swing-rate limit, free look, spring back to centre), `anglesToward`, `directionInBody`, `lookDirection` | Head never feeds back into the flight state (tested). Padlock reports when the target is beyond the neck's reach |
 | `src/flight/pilot.ts` | Pure pilot body (FR-04): `stepPilot` builds `strain` above the G tolerance (5 G, lower with `fatigue`) and drains it below; full strain = G-LOC (3 s unconscious, then 1.5 s of vision returning); separate negative-G red-out; `visionOf` → grey, tunnel, black, red, warning | Lives in `Fighter.body` and is stepped in `stepDuel`, which makes an unconscious pilot's stick go limp (player and bot alike) |
 | `src/ui/audio.ts` | `CockpitAudio`: Web Audio breathing (faster and harder with G) and G-suit hiss, synthesised from noise; started on the Duel click; M mutes | Presentation only (uses `Math.random` for noise, never the simulation) |
@@ -52,7 +53,7 @@ node e2e/perf-probe.mjs "" 10   # frame times, draw calls, triangles, dynamic sc
 | `src/ui/input.ts` | `Controls`: keyboard, Gamepad API, touch stick (left 45% of the screen) and throttle slider; response curve and sensitivity. Weapons: hold F / FIRE / gamepad A = gun, R / MSL / gamepad B = missile. View: hold Space / tap the LOCK button / hold R3 = padlock; drag the mouse or a finger on the free screen area (`#look`) or use the right stick to look around | Drag down = pull, like a real stick |
 | `src/ui/install.ts` | `beforeinstallprompt` capture, standalone and iOS detection | |
 | `src/ui/updater.ts` | Polls `version.json` (start, every 10 min, on tab return), shows "Update ready"; reload only when not flying | |
-| `src/core/save.ts` | `SaveData`, `SAVE_VERSION = 4` (v2 added `stats.duelsWon` / `duelsLost`; v3 added `settings.sound`, `gyro`, `touchLayout`; v4 added `settings.mouseAim`, `hudMode`, `difficulty`), migrations table, `normalize` (now type- and enum-checks every field, so junk imports fall back to defaults), export/import with a tag, `SaveStore`, export reminder | **Any shape change: bump `SAVE_VERSION`, add a migration and a test** |
+| `src/core/save.ts` | `SaveData`, `SAVE_VERSION = 5` (v2 added `stats.duelsWon` / `duelsLost`; v3 added `settings.sound`, `gyro`, `touchLayout`; v4 added `settings.mouseAim`, `hudMode`, `difficulty`; v5 renamed unlock ids to the fictional names), migrations table, `normalize` (now type- and enum-checks every field, so junk imports fall back to defaults), export/import with a tag, `SaveStore`, export reminder | **Any shape change: bump `SAVE_VERSION`, add a migration and a test** |
 | `src/core/storage.ts` | Guarded localStorage access, persistent-storage request | Never call `localStorage` directly elsewhere |
 | `src/core/version.ts` | `APP_VERSION` / `APP_BUILD` (injected by Vite `define`) and `checkForUpdate` | |
 | `vite.config.ts` | `base: './'`, emits `version.json` with version + build stamp, Vitest config | |
@@ -68,7 +69,7 @@ node e2e/perf-probe.mjs "" 10   # frame times, draw calls, triangles, dynamic sc
 - No server, accounts or analytics, ever. Multiplayer (later) is peer-to-peer WebRTC with invite or QR codes.
 - Simulation code stays pure and deterministic (no DOM, no `Math.random`): it must run in a Worker, in tests, in bot-vs-bot balance simulations and on the multiplayer host.
 - First-person only in combat: the camera never leaves the pilot's head (FR-01).
-- Real designations (F-47, J-36, J-50) are allowed pending legal review; the Russian jet is "Su-X". Shapes stay generic, numbers are gameplay values.
+- **No real aircraft names** (owner decision, 2026-11-29): invented names only, from `src/content/aircraft.ts` (Warden = player, Ronin = Duel AI, Monolith, Harrow, Warden-N). Shapes stay generic, numbers are gameplay values.
 - Phones are first-class: test touch at every step, and keep performance in mind (target 60 fps on an iPhone 13).
 
 ## 5. Next tasks: stage 1b backlog (in suggested order)
@@ -91,10 +92,10 @@ Each item lists its PRD requirement and a done-when check.
 - **Bundle size:** about 514 kB (134 kB gzipped), mostly three.js. The size warning is raised to 1,500 kB in `vite.config.ts`; revisit with code splitting when content grows.
 - **Renderer:** `WebGLRenderer` for now. The PRD targets the three.js WebGPU renderer with WebGL2 fallback; switch once visuals need it and test on iOS 26 Safari.
 - **Padlock limits:** the neck reaches about 126° to each side and cannot look straight behind, so a threat at your six shows "TARGET OUT OF VIEW"; there is no off-screen arrow yet. Only one bogey exists, so there is no target selection ("nearest threat" once there are several). Free look springs back at once on release. No head lean under G yet (PRD).
-- **Duel:** the AI J-50 spawns 7 km ahead, head-on, and fights with gun and missiles. No collision between jets. When the fight ends, the dead jet and its killer freeze (a surviving player keeps flying) for 1.5 s of fireball, then the result screen shows.
+- **Duel:** the AI Ronin spawns 7 km ahead, head-on, and fights with gun and missiles. No collision between jets. When the fight ends, the dead jet and its killer freeze (a surviving player keeps flying) for 1.5 s of fireball, then the result screen shows.
 - **Missiles and flares:** flares (C / FLR / gamepad Y) can pull an IR missile off; the bot uses them too (not the Trainee). Running away still defeats long shots. The bot still only fires from behind the player's wing line; the player can fire from any aspect. No chaff (no radar missiles yet). Gameplay numbers in `MISSILE` need playtesting.
 - **Sound:** only breathing and the G-suit so far (on/off in Settings or M, saved). **No tracers, muzzle flash or weapon sound** yet; hits show as a flash on the target box (scored) or a red vignette pulse (taken).
-- **Bot fights:** with missiles and G limits, bot-vs-bot runs from the head-on start (F-47 vs J-50) end decisively in about 24 of 30 seeds within 150 s, but the F-47 side wins about 18 to 6: not tuned for balance yet (stage 1e). No crashes and no bot G-LOC in 30 fights; lowest altitude about 860 m. Lowest altitude seen across 30 three-minute fights: about 500 m (recovery mode keeps them out of the sea).
+- **Bot fights:** with missiles and G limits, bot-vs-bot runs from the head-on start (Warden vs Ronin) end decisively in about 24 of 30 seeds within 150 s, but the Warden side wins about 18 to 6: not tuned for balance yet (stage 1e). No crashes and no bot G-LOC in 30 fights; lowest altitude about 860 m. Lowest altitude seen across 30 three-minute fights: about 500 m (recovery mode keeps them out of the sea).
 - **Flight model:** no sideslip, spin or terrain collision (only sea level). Crash = altitude ≤ 0. Stall in manual mode is a "mush" (lift collapses, nose pushed back down) rather than a violent departure; tune by playtest. Assist level is switched with keys 1/2/3 until the settings screen exists (default Assisted, stored in the save, no format change).
 - **Desktop mouse:** no mouse flying yet (keyboard and gamepad only).
 - **HUD text:** English only; the PRD wants English + French at the public beta (DataCenterMania has an i18n module to copy).
@@ -109,7 +110,7 @@ Each item lists its PRD requirement and a done-when check.
 
 ## 7. Open decisions (ask the owner, do not decide alone)
 
-From the PRD's Open questions: cosmetic packs via signed unlock codes vs everything free; manual codes/QR only vs an optional third-party signaling service for internet invites; Russian jet name; order of future factions; publishing on itch.io and app-store wrappers.
+From the PRD's Open questions: cosmetic packs via signed unlock codes vs everything free; manual codes/QR only vs an optional third-party signaling service for internet invites; order of future factions; publishing on itch.io and app-store wrappers. (Decided 2026-11-29: fictional aircraft names only.)
 
 ## 8. Working notes (how this was run)
 

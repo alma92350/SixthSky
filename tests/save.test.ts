@@ -64,8 +64,17 @@ describe('saves', () => {
     const r = deserialize(JSON.stringify(v3));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.save.version).toBe(4);
+    expect(r.save.version).toBe(SAVE_VERSION);
     expect(r.save.settings).toMatchObject({ assist: 'standard', sound: false, gyro: true, touchLayout: 'mirrored', mouseAim: false, hudMode: 'full', difficulty: 'rookie' });
+  });
+
+  it('migrates a v4 save to v5, renaming real aircraft designations to the fictional names', () => {
+    const v4 = { version: 4, unlocks: ['f-47', 'j-50', 'su-x', 'warden'] };
+    const r = deserialize(JSON.stringify(v4));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.save.version).toBe(5);
+    expect(r.save.unlocks).toEqual(['warden', 'ronin', 'harrow']);
   });
 
   it('replaces junk values from a hand-edited import with defaults', () => {
@@ -90,9 +99,9 @@ describe('saves', () => {
 
   it('exports and imports a tagged file, and refuses other JSON', () => {
     const s = newSave();
-    s.unlocks.push('j-50');
+    s.unlocks.push('ronin');
     const r = importText(exportText(s));
-    expect(r.ok && r.save.unlocks).toContain('j-50');
+    expect(r.ok && r.save.unlocks).toContain('ronin');
     expect(importText(JSON.stringify({ hello: 1 }))).toEqual({ ok: false, reason: 'not-a-save' });
     expect(importText('not json')).toEqual({ ok: false, reason: 'corrupt' });
   });

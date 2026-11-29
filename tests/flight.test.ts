@@ -3,9 +3,9 @@ import {
   availableG,
   bodyBasis,
   commandedG,
-  F47_GAME,
+  WARDEN,
   initialState,
-  J50_GAME,
+  RONIN,
   makeState,
   pathAttitude,
   step,
@@ -17,7 +17,7 @@ import {
 const DT = 1 / 120;
 
 /** Flies `seconds`, calling `watch` after every step. */
-const fly = (s: FlightState, input: FlightInput | ((t: number) => FlightInput), seconds: number, af: Airframe = F47_GAME, watch?: (s: FlightState) => void): FlightState => {
+const fly = (s: FlightState, input: FlightInput | ((t: number) => FlightInput), seconds: number, af: Airframe = WARDEN, watch?: (s: FlightState) => void): FlightState => {
   let st = s;
   for (let i = 0; i < Math.round(seconds / DT); i++) {
     st = step(st, typeof input === 'function' ? input(i * DT) : input, DT, af);
@@ -89,7 +89,7 @@ describe('flight model: full attitude', () => {
   it('flies a loop: over the top, inverted, heading reversed', () => {
     let reversed = false;
     let maxClimb = 0;
-    fly(makeState({ speed: 300 }), { pitch: 1, roll: 0, throttle: 1 }, 20, F47_GAME, (s) => {
+    fly(makeState({ speed: 300 }), { pitch: 1, roll: 0, throttle: 1 }, 20, WARDEN, (s) => {
       maxClimb = Math.max(maxClimb, s.fy);
       if (s.fz > 0.5 && s.uy < 0) reversed = true; // heading south with the canopy toward the ground
     });
@@ -126,24 +126,24 @@ describe('flight model: assist levels', () => {
   it('assisted mode cannot stall, even slow with the stick fully back', () => {
     let maxAlpha = 0;
     let stalled = false;
-    fly(makeState({ speed: 100 }), { pitch: 1, roll: 0, throttle: 0.3, assist: 'assisted' }, 20, F47_GAME, (s) => {
+    fly(makeState({ speed: 100 }), { pitch: 1, roll: 0, throttle: 0.3, assist: 'assisted' }, 20, WARDEN, (s) => {
       maxAlpha = Math.max(maxAlpha, Math.abs(s.alpha));
       stalled ||= s.stalled;
     });
     expect(stalled).toBe(false);
-    expect(maxAlpha).toBeLessThan(F47_GAME.alphaStall);
+    expect(maxAlpha).toBeLessThan(WARDEN.alphaStall);
   });
 
   it('standard mode also limits the angle of attack', () => {
     let stalled = false;
-    fly(makeState({ speed: 100 }), { pitch: 1, roll: 0, throttle: 0.3, assist: 'standard' }, 15, F47_GAME, (s) => (stalled ||= s.stalled));
+    fly(makeState({ speed: 100 }), { pitch: 1, roll: 0, throttle: 0.3, assist: 'standard' }, 15, WARDEN, (s) => (stalled ||= s.stalled));
     expect(stalled).toBe(false);
   });
 
   it('manual mode stalls when pulled hard and slow, losing lift and gaining drag', () => {
     let stalledAt = -1;
     let t = 0;
-    const s = fly(makeState({ speed: 100 }), { pitch: 1, roll: 0, throttle: 0.3, assist: 'manual' }, 6, F47_GAME, (st) => {
+    const s = fly(makeState({ speed: 100 }), { pitch: 1, roll: 0, throttle: 0.3, assist: 'manual' }, 6, WARDEN, (st) => {
       t += DT;
       if (st.stalled && stalledAt < 0) stalledAt = t;
     });
@@ -162,16 +162,16 @@ describe('flight model: thrust vectoring', () => {
   const pull: FlightInput = { pitch: 1, roll: 0, throttle: 1, assist: 'manual' };
 
   it('an agile jet points the nose far past the stall angle; a conventional one cannot', () => {
-    let maxF47 = 0;
-    let maxJ50 = 0;
-    fly(makeState({ speed: 150 }), pull, 6, F47_GAME, (s) => (maxF47 = Math.max(maxF47, s.alpha)));
-    fly(makeState({ speed: 150 }), pull, 6, J50_GAME, (s) => (maxJ50 = Math.max(maxJ50, s.alpha)));
-    expect(maxF47).toBeLessThan(0.7);
-    expect(maxJ50).toBeGreaterThan(1.2); // beyond 70 degrees
+    let maxWarden = 0;
+    let maxRonin = 0;
+    fly(makeState({ speed: 150 }), pull, 6, WARDEN, (s) => (maxWarden = Math.max(maxWarden, s.alpha)));
+    fly(makeState({ speed: 150 }), pull, 6, RONIN, (s) => (maxRonin = Math.max(maxRonin, s.alpha)));
+    expect(maxWarden).toBeLessThan(0.7);
+    expect(maxRonin).toBeGreaterThan(1.2); // beyond 70 degrees
   });
 
   it('post-stall pointing costs energy', () => {
-    const s = fly(makeState({ speed: 150 }), pull, 6, J50_GAME);
+    const s = fly(makeState({ speed: 150 }), pull, 6, RONIN);
     expect(s.speed).toBeLessThan(100);
   });
 });

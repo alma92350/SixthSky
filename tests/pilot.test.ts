@@ -1,5 +1,5 @@
 import { BODY, freshPilot, isConscious, stepPilot, toleranceOf, visionOf, type PilotBody } from '../src/flight/pilot';
-import { F47_GAME, makeState } from '../src/flight/model';
+import { WARDEN, makeState } from '../src/flight/model';
 import { createDuel, stepDuel } from '../src/sim/duel';
 import { makeFighter } from '../src/sim/fighter';
 
@@ -92,7 +92,7 @@ describe('pilot body under G', () => {
 
 describe('G-LOC in the fight', () => {
   it('an unconscious pilot lets go: the jet stops pulling and the gun stops', () => {
-    const d = createDuel(1, makeFighter(makeState({ speed: 400 }), F47_GAME), makeFighter(makeState({ z: -8000 }), F47_GAME));
+    const d = createDuel(1, makeFighter(makeState({ speed: 400 }), WARDEN), makeFighter(makeState({ z: -8000 }), WARDEN));
     const pull = { input: { pitch: 1, roll: 0, throttle: 1, assist: 'standard' as const }, fire: true };
     const cruise = { input: { pitch: 0, roll: 0, throttle: 0.6, assist: 'assisted' as const }, fire: false };
     while (isConscious(d.a.body) && d.t < 15) stepDuel(d, pull, cruise, 1 / 60);

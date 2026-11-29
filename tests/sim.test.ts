@@ -1,4 +1,4 @@
-import { F47_GAME, J50_GAME, makeState, step } from '../src/flight/model';
+import { WARDEN, RONIN, makeState, step } from '../src/flight/model';
 import { Bot, BOT_ROOKIE, BOT_SKILLS, chooseMode, steerNose } from '../src/sim/bot';
 import { createDuel, DUEL_STARTS, fireGun, pilotContext, runDuel, stepDuel, straightFlier } from '../src/sim/duel';
 import { hasLock, makeFighter, type Pilot } from '../src/sim/fighter';
@@ -56,15 +56,15 @@ describe('gun', () => {
 
   it('fires at the exact rate whatever the step size, and stops when empty', () => {
     for (const dt of [1 / 60, 1 / 120, 1 / 33]) {
-      const shooter = makeFighter(makeState(), F47_GAME);
-      const target = makeFighter(makeState({ z: -20000 }), F47_GAME); // far out of range: no hits
+      const shooter = makeFighter(makeState(), WARDEN);
+      const target = makeFighter(makeState({ z: -20000 }), WARDEN); // far out of range: no hits
       for (let t = 0; t < 1 - 1e-9; t += dt) fireGun(shooter, target, true, dt, new Rng(1));
       expect(GUN.ammo - shooter.ammo).toBeGreaterThanOrEqual(GUN.roundsPerSecond - 1);
       expect(GUN.ammo - shooter.ammo).toBeLessThanOrEqual(GUN.roundsPerSecond);
     }
-    const empty = makeFighter(makeState(), F47_GAME);
+    const empty = makeFighter(makeState(), WARDEN);
     empty.ammo = 0;
-    expect(fireGun(empty, makeFighter(makeState({ z: -300 }), F47_GAME), true, 1, new Rng(1))).toBe(0);
+    expect(fireGun(empty, makeFighter(makeState({ z: -300 }), WARDEN), true, 1, new Rng(1))).toBe(0);
   });
 });
 
@@ -74,7 +74,7 @@ describe('bot decisions', () => {
     const enemy = makeState({ z: 800, heading: 0 }); // 800 m behind, pointing at me
     expect(chooseMode(me, enemy)).toBe('defend');
     const bot = new Bot(1);
-    const cmd = bot.decide(makeFighter(me, F47_GAME), makeFighter(enemy, F47_GAME), 1 / 60);
+    const cmd = bot.decide(makeFighter(me, WARDEN), makeFighter(enemy, WARDEN), 1 / 60);
     expect(cmd.input.pitch).toBe(1);
     expect(cmd.input.throttle).toBe(1);
     expect(cmd.fire).toBe(false);
@@ -95,7 +95,7 @@ describe('duel', () => {
   it('a bot wins a guns-only duel against a scripted straight flier, from several seeds', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const st = DUEL_STARTS.offsetBehind();
-      const r = runDuel({ seed, maxTime: 90, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed), missiles: 0 }, b: { state: st.b, airframe: F47_GAME, pilot: straightFlier() } });
+      const r = runDuel({ seed, maxTime: 90, a: { state: st.a, airframe: WARDEN, pilot: new Bot(seed), missiles: 0 }, b: { state: st.b, airframe: WARDEN, pilot: straightFlier() } });
       expect(r.winner).toBe('a');
       expect(r.reason).toBe('guns');
       expect(r.b.health).toBe(0);
@@ -104,14 +104,14 @@ describe('duel', () => {
 
   it('a rookie bot also wins, given time', () => {
     const st = DUEL_STARTS.offsetBehind();
-    const r = runDuel({ seed: 9, maxTime: 120, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(9, BOT_ROOKIE) }, b: { state: st.b, airframe: F47_GAME, pilot: straightFlier() } });
+    const r = runDuel({ seed: 9, maxTime: 120, a: { state: st.a, airframe: WARDEN, pilot: new Bot(9, BOT_ROOKIE) }, b: { state: st.b, airframe: WARDEN, pilot: straightFlier() } });
     expect(r.winner).toBe('a');
   });
 
   it('a bot-vs-bot fight replays exactly from its seeds', () => {
     const fight = (seed: number) => {
       const st = DUEL_STARTS.headOn();
-      return runDuel({ seed, maxTime: 60, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed * 7) }, b: { state: st.b, airframe: J50_GAME, pilot: new Bot(seed * 13) } });
+      return runDuel({ seed, maxTime: 60, a: { state: st.a, airframe: WARDEN, pilot: new Bot(seed * 7) }, b: { state: st.b, airframe: RONIN, pilot: new Bot(seed * 13) } });
     };
     expect(fight(3)).toEqual(fight(3));
     expect(fight(3).a.state).not.toEqual(fight(4).a.state);
@@ -120,7 +120,7 @@ describe('duel', () => {
   it('bots do not fly into the sea during long fights', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const st = DUEL_STARTS.headOn();
-      const r = runDuel({ seed, maxTime: 150, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed * 7) }, b: { state: st.b, airframe: J50_GAME, pilot: new Bot(seed * 13) } });
+      const r = runDuel({ seed, maxTime: 150, a: { state: st.a, airframe: WARDEN, pilot: new Bot(seed * 7) }, b: { state: st.b, airframe: RONIN, pilot: new Bot(seed * 13) } });
       expect(r.reason).not.toBe('crash');
     }
   });
@@ -142,7 +142,7 @@ describe('missile', () => {
   });
 
   it('needs a held lock before it launches, then counts down missiles and cools down', () => {
-    const d = createDuel(1, makeFighter(shooterAt(2000), F47_GAME), makeFighter(makeState({ speed: 240 }), F47_GAME));
+    const d = createDuel(1, makeFighter(shooterAt(2000), WARDEN), makeFighter(makeState({ speed: 240 }), WARDEN));
     const fly = { pitch: 0, roll: 0, throttle: 0.7, assist: 'assisted' as const };
     stepDuel(d, { input: fly, fire: false, fireMissile: true }, { input: fly, fire: false }, 1 / 60);
     expect(d.missiles.length).toBe(0); // no lock yet
@@ -182,7 +182,7 @@ describe('missile', () => {
   it('a bot defeats a 3 km rear shot by running instead of turning', () => {
     const shooter: Pilot = { decide: (self) => ({ input: { pitch: 0, roll: 0, throttle: 0.8, assist: 'assisted' }, fire: false, fireMissile: hasLock(self) }) };
     for (const seed of [1, 2, 3]) {
-      const r = runDuel({ seed, maxTime: 25, a: { state: shooterAt(3000), airframe: F47_GAME, pilot: shooter, missiles: 1 }, b: { state: makeState({ speed: 240 }), airframe: F47_GAME, pilot: new Bot(seed) } });
+      const r = runDuel({ seed, maxTime: 25, a: { state: shooterAt(3000), airframe: WARDEN, pilot: shooter, missiles: 1 }, b: { state: makeState({ speed: 240 }), airframe: WARDEN, pilot: new Bot(seed) } });
       expect(r.b.health).toBe(100);
       expect(r.a.missiles).toBe(0); // it was fired
     }
@@ -190,11 +190,11 @@ describe('missile', () => {
 
   it('the bot does not take head-on missile shots', () => {
     const bot = new Bot(1);
-    const me = makeFighter(makeState({ z: 3000 }), F47_GAME);
-    const headOn = makeFighter(makeState({ heading: Math.PI }), F47_GAME); // coming at me
+    const me = makeFighter(makeState({ z: 3000 }), WARDEN);
+    const headOn = makeFighter(makeState({ heading: Math.PI }), WARDEN); // coming at me
     me.lockTime = 5; // pretend it already has a lock
     expect(bot.decide(me, headOn, 1 / 60).fireMissile).toBe(false);
-    const runningAway = makeFighter(makeState({ heading: 0 }), F47_GAME);
+    const runningAway = makeFighter(makeState({ heading: 0 }), WARDEN);
     expect(new Bot(1).decide({ ...me }, runningAway, 1 / 60).fireMissile).toBe(true);
   });
 });
@@ -202,7 +202,7 @@ describe('missile', () => {
 describe('duel loop', () => {
   it('ends with a winner, a reason and a kill event', () => {
     const st = DUEL_STARTS.offsetBehind();
-    const d = createDuel(4, makeFighter(st.a, F47_GAME), makeFighter(st.b, F47_GAME));
+    const d = createDuel(4, makeFighter(st.a, WARDEN), makeFighter(st.b, WARDEN));
     const bot = new Bot(4);
     const target = straightFlier();
     const kills: string[] = [];
@@ -220,7 +220,7 @@ describe('duel loop', () => {
   });
 
   it('a crash ends the duel and the other side wins', () => {
-    const d = createDuel(1, makeFighter(makeState({ y: 60, pitch: -0.5 }), F47_GAME), makeFighter(makeState({ z: -5000 }), F47_GAME));
+    const d = createDuel(1, makeFighter(makeState({ y: 60, pitch: -0.5 }), WARDEN), makeFighter(makeState({ z: -5000 }), WARDEN));
     const dive = { input: { pitch: 0, roll: 0, throttle: 1 }, fire: false };
     const cruise = { input: { pitch: 0, roll: 0, throttle: 0.6, assist: 'assisted' as const }, fire: false };
     while (!d.result && d.t < 10) stepDuel(d, dive, cruise, 1 / 60);
@@ -232,7 +232,7 @@ describe('mouse-aim instructor', () => {
   const fly = (aim: { x: number; y: number; z: number }, seconds: number) => {
     let s = makeState({ speed: 250 });
     for (let i = 0; i < seconds * 120; i++) {
-      const st = steerNose(s, F47_GAME, aim, 0, 'assisted');
+      const st = steerNose(s, WARDEN, aim, 0, 'assisted');
       s = step(s, { ...st, throttle: 0.8, assist: 'assisted' }, 1 / 120);
     }
     return s;
@@ -259,7 +259,7 @@ describe('mouse-aim instructor', () => {
 describe('duel difficulty', () => {
   const fight = (seed: number, a: typeof BOT_SKILLS.ace, b: typeof BOT_SKILLS.ace) => {
     const st = DUEL_STARTS.headOn();
-    return runDuel({ seed, maxTime: 150, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed * 7, a) }, b: { state: st.b, airframe: F47_GAME, pilot: new Bot(seed * 13, b) } });
+    return runDuel({ seed, maxTime: 150, a: { state: st.a, airframe: WARDEN, pilot: new Bot(seed * 7, a) }, b: { state: st.b, airframe: WARDEN, pilot: new Bot(seed * 13, b) } });
   };
 
   it('a trainee bot never fires missiles', () => {
@@ -282,7 +282,7 @@ describe('duel difficulty', () => {
   it('the trainee turns gently, so it is easier to stay behind', () => {
     const st = DUEL_STARTS.offsetBehind();
     let maxG = 0;
-    const d = createDuel(1, makeFighter(st.b, F47_GAME), makeFighter(st.a, F47_GAME)); // bot (a) is ahead, being chased
+    const d = createDuel(1, makeFighter(st.b, WARDEN), makeFighter(st.a, WARDEN)); // bot (a) is ahead, being chased
     const bot = new Bot(1, BOT_SKILLS.trainee);
     const chaser = straightFlier(0.9);
     while (d.t < 30 && !d.result) {
@@ -299,10 +299,10 @@ describe('flares', () => {
     decide: (_s, _e, _dt, ctx) => ({ input: { pitch: 0, roll: 0, throttle: 0.7, assist: 'assisted' }, fire: false, dropFlare: flares && (ctx?.incoming.length ?? 0) > 0 }),
   });
   const shot = (seed: number, flares: boolean) =>
-    runDuel({ seed, maxTime: 20, a: { state: makeState({ z: 2000, speed: 260 }), airframe: F47_GAME, pilot: shooter, missiles: 1 }, b: { state: makeState({ speed: 230 }), airframe: F47_GAME, pilot: target(flares) } });
+    runDuel({ seed, maxTime: 20, a: { state: makeState({ z: 2000, speed: 260 }), airframe: WARDEN, pilot: shooter, missiles: 1 }, b: { state: makeState({ speed: 230 }), airframe: WARDEN, pilot: target(flares) } });
 
   it('release one at a time, cost one each, and burn out', () => {
-    const d = createDuel(1, makeFighter(makeState(), F47_GAME), makeFighter(makeState({ z: -5000 }), F47_GAME));
+    const d = createDuel(1, makeFighter(makeState(), WARDEN), makeFighter(makeState({ z: -5000 }), WARDEN));
     const fly = { pitch: 0, roll: 0, throttle: 0.7, assist: 'assisted' as const };
     for (let i = 0; i < 6; i++) stepDuel(d, { input: fly, fire: false, dropFlare: true }, { input: fly, fire: false }, 1 / 60);
     expect(d.a.flares).toBe(FLARE.perJet - 1); // cooldown: only one in 0.1 s
@@ -333,7 +333,7 @@ describe('flares', () => {
 
   it('a bot under missile attack drops flares (except the trainee)', () => {
     const missileAt = (bot: Bot) => {
-      const d = createDuel(2, makeFighter(makeState({ z: 2500, speed: 260 }), F47_GAME), makeFighter(makeState({ speed: 240 }), F47_GAME));
+      const d = createDuel(2, makeFighter(makeState({ z: 2500, speed: 260 }), WARDEN), makeFighter(makeState({ speed: 240 }), WARDEN));
       for (let i = 0; i < 60 * 10 && !d.result; i++) stepDuel(d, shooter.decide(d.a, d.b, 1 / 60), bot.decide(d.b, d.a, 1 / 60, pilotContext(d, 'b')), 1 / 60);
       return FLARE.perJet - d.b.flares;
     };

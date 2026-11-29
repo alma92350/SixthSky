@@ -132,7 +132,7 @@ for (const [name, ctxOpts] of [
   if (name === 'phone') await page.selectOption('select[name=touchLayout]', 'mirrored');
   await page.click('#close-settings');
   const set = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-  check(set?.version === 4 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
+  check(set?.version === 5 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
   check((await page.locator('#fly').textContent()) === 'Duel · Trainee', `${name}: the Duel button shows the difficulty`);
   if (name === 'phone') {
     check(set?.settings?.touchLayout === 'mirrored', `${name}: left-handed layout saved`);
@@ -168,7 +168,7 @@ for (const [name, ctxOpts] of [
     await page.waitForTimeout(5000);
     const hdg = Number(await page.locator('#hud-hdg').textContent());
     check(hdg > 30 && hdg < 180, `${name}: moving the mouse right turns the jet right (heading ${hdg})`);
-    await page.waitForTimeout(6000); // the J-50 passes and ends up out of view
+    await page.waitForTimeout(6000); // the Ronin passes and ends up out of view
     check(await page.locator('#hud-arrow').isVisible() || (await page.locator('#hud-box').isVisible()), `${name}: the threat is always marked (box or edge arrow)`);
     await page.screenshot({ path: `${outDir}/${name}-mouseaim.png` });
     await page.click('#pause');
@@ -192,7 +192,7 @@ for (const [name, ctxOpts] of [
     await page.click('#to-menu');
     check(await page.locator('#fly').isVisible(), `${name}: back to the menu from the result screen`);
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-    check(after?.stats?.duelsLost === 1 && after?.version === 4, `${name}: the lost duel is saved`);
+    check(after?.stats?.duelsLost === 1 && after?.version === 5, `${name}: the lost duel is saved`);
   }
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();

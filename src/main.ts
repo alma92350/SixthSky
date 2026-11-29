@@ -4,8 +4,9 @@ import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
 import { anglesToward, centeredHead, directionInBody, lookDirection, updateHead } from './flight/head';
 import { isConscious, visionOf } from './flight/pilot';
-import { F47_GAME, initialState, J50_GAME, makeState, pathAttitude, step, type FlightState } from './flight/model';
+import { WARDEN, initialState, RONIN, makeState, pathAttitude, step, type FlightState } from './flight/model';
 import { Bot, BOT_SKILLS, steerNose } from './sim/bot';
+import { ENEMY_JET } from './content/aircraft';
 import { createDuel, pilotContext, stepDuel, type Duel } from './sim/duel';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
@@ -47,7 +48,7 @@ const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('
 let head = centeredHead();
 const bogeyDir = { x: 0, y: 0, z: -1 };
 
-// Duel: the player (side a, F-47) against an AI-flown J-50 (side b). Both run through the same stepDuel
+// Duel: the player (side a, Warden) against an AI-flown Ronin (side b). Both run through the same stepDuel
 // as the headless tests, so what the tests prove is what the game plays.
 let duel: Duel = newDuel(1);
 let ai = new Bot(1);
@@ -55,7 +56,7 @@ let resultShownIn = -1; // s until the result screen appears after a kill (-1: n
 
 function newDuel(seed: number): Duel {
   const start = initialState();
-  return createDuel(seed, makeFighter(start, F47_GAME), makeFighter(spawnEnemy(start), J50_GAME));
+  return createDuel(seed, makeFighter(start, WARDEN), makeFighter(spawnEnemy(start), RONIN));
 }
 
 /** Puts the enemy 7 km ahead of the player, coming head-on, so the fight starts with a merge. */
@@ -130,10 +131,10 @@ function showResult(): void {
   let detail: string;
   if (won) {
     title = 'VICTORY';
-    detail = r.reason === 'crash' ? `The J-50 flew into the sea after ${secs} s.` : `J-50 destroyed ${weapon} in ${secs} s.`;
+    detail = r.reason === 'crash' ? `The ${ENEMY_JET} flew into the sea after ${secs} s.` : `${ENEMY_JET} destroyed ${weapon} in ${secs} s.`;
   } else if (r.winner === 'b') {
     title = r.reason === 'crash' ? 'CRASHED' : 'SHOT DOWN';
-    detail = r.reason === 'crash' ? `You flew into the sea after ${secs} s.` : `The J-50 got you ${weapon} after ${secs} s.`;
+    detail = r.reason === 'crash' ? `You flew into the sea after ${secs} s.` : `The ${ENEMY_JET} got you ${weapon} after ${secs} s.`;
   } else {
     title = 'DRAW';
     detail = `Both jets went down after ${secs} s.`;
