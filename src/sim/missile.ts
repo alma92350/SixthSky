@@ -30,10 +30,51 @@ export const MISSILE = {
   damage: 70, // a hit cripples; a second hit or the gun finishes the job
 };
 
+/**
+ * Medium-range radar missile (FR-08, stage 1c): the main weapon beyond visual range. Launch needs the
+ * shooter's radar on and a weapons-quality track. Mid-course it flies toward the shooter's track, updated by
+ * datalink while the shooter keeps the radar on (inertial toward the last update otherwise); in the last few
+ * kilometres its own active seeker takes over. Defences: notching (flying at 90 degrees to it, where its
+ * Doppler seeker loses the target in the clutter) and chaff, which works best while notching.
+ */
+export const MRM = {
+  perJet: 2,
+  minRange: 1500, // m
+  maxRange: 25000, // m: head-on launch range against a non-manoeuvring target (game scale)
+  cooldown: 2,
+  launchKick: 40,
+  boostTime: 4,
+  boostAccel: 220,
+  drag: 0.00004,
+  turnDrag: 0.004,
+  navGain: 4,
+  maxG: 30,
+  seekerGimbal: 1.0,
+  seekerRange: 7000, // m: the active seeker switches on this close to the predicted target
+  fuze: 18,
+  maxTime: 45,
+  minSpeed: 250,
+  damage: 70,
+  notchRadial: 60, // m/s: below this closing speed (target flying across the seeker's line of sight), it may lose lock
+  notchChance: 0.3, // one roll per missile, the first time its active seeker sees the target notching
+};
+
 export type Side = 'a' | 'b';
+export type MissileKind = 'ir' | 'radar';
 
 export interface Missile {
   id: number;
+  kind: MissileKind;
+  active: boolean; // radar missile: own seeker on (always true for IR)
+  chaffSeen: number; // chaff bundles already offered to the radar seeker
+  notchRolled: boolean; // radar missile: the notch has had its one chance against this seeker
+  /** Radar missile: the last guidance point received by datalink (flown to inertially when updates stop). */
+  gx: number;
+  gy: number;
+  gz: number;
+  gvx: number;
+  gvy: number;
+  gvz: number;
   owner: Side;
   target: Side;
   x: number;
@@ -65,41 +106,97 @@ export function seekerSees(shooter: FlightState, target: FlightState, cue?: V3):
   return angleBetween(cue ?? nose, dir) < MISSILE.lockCone;
 }
 
-export function launchMissile(id: number, owner: Side, target: Side, shooter: FlightState): Missile {
+export function launchMissile(id: number, owner: Side, target: Side, shooter: FlightState, kind: MissileKind = 'ir', aim?: { pos: V3; vel: V3 }): Missile {
   const nose = noseOf(shooter);
-  const v = add(velocityOf(shooter), scale(nose, MISSILE.launchKick));
+  const v = add(velocityOf(shooter), scale(nose, (kind === 'ir' ? MISSILE : MRM).launchKick));
   // Start a little ahead and below the jet so it clears the airframe.
   const p = add(positionOf(shooter), add(scale(nose, 8), v3(0, -2, 0)));
-  return { id, owner, target, x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, age: 0, guided: true, done: false, flaresSeen: 0 };
+  const g = aim ?? { pos: add(p, scale(nose, 10000)), vel: v3(0, 0, 0) };
+  return {
+    id,
+    kind,
+    active: kind === 'ir',
+    chaffSeen: 0,
+    notchRolled: false,
+    gx: g.pos.x,
+    gy: g.pos.y,
+    gz: g.pos.z,
+    gvx: g.vel.x,
+    gvy: g.vel.y,
+    gvz: g.vel.z,
+    owner,
+    target,
+    x: p.x,
+    y: p.y,
+    z: p.z,
+    vx: v.x,
+    vy: v.y,
+    vz: v.z,
+    age: 0,
+    guided: true,
+    done: false,
+    flaresSeen: 0,
+  };
+}
+
+/** Radar missile: a fresh datalink update of where the target is (from the shooter's track). */
+export function datalink(m: Missile, pos: V3, vel: V3): void {
+  m.gx = pos.x;
+  m.gy = pos.y;
+  m.gz = pos.z;
+  m.gvx = vel.x;
+  m.gvy = vel.y;
+  m.gvz = vel.z;
+}
+
+/** Radar missile: true when the target flies across the seeker's line of sight (a notch). */
+export function isNotching(m: Missile, target: FlightState): boolean {
+  const los = unit(sub(positionOf(target), missilePos(m)));
+  const radial = Math.abs(los.x * target.fx + los.y * target.fy + los.z * target.fz) * target.speed;
+  return radial < MRM.notchRadial;
 }
 
 const cross = (a: V3, b: V3): V3 => v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 
-/** Moves a missile one step toward its target. Returns whether it hit (proximity fuze) during the step. */
+/**
+ * Moves a missile one step. It steers toward its seeker's target (IR, or an active radar seeker) or, for a
+ * radar missile still in mid-course, toward its last datalink point. The fuze always works on the real jet.
+ * Returns whether it hit (proximity fuze) during the step.
+ */
 export function stepMissile(m: Missile, target: FlightState, dt: number): boolean {
   if (m.done) return false;
+  const P = m.kind === 'radar' ? MRM : MISSILE;
   const pos = missilePos(m);
   let vel = missileVel(m);
   const tPos = positionOf(target);
   const tVel = velocityOf(target);
-  const r = sub(tPos, pos);
+  // Mid-course radar missile: fly to where the datalink says he will be (the point moves with his velocity).
+  if (m.kind === 'radar' && !m.active) {
+    m.gx += m.gvx * dt;
+    m.gy += m.gvy * dt;
+    m.gz += m.gvz * dt;
+    if (len(sub(v3(m.gx, m.gy, m.gz), pos)) < MRM.seekerRange) m.active = true;
+  }
+  const steerPos = m.active ? tPos : v3(m.gx, m.gy, m.gz);
+  const steerVel = m.active ? tVel : v3(m.gvx, m.gvy, m.gvz);
+  const r = sub(steerPos, pos);
   const d = len(r) || 1;
   const speed = len(vel) || 1;
   const dir = scale(vel, 1 / speed);
 
-  if (m.guided && angleBetween(dir, scale(r, 1 / d)) > MISSILE.seekerGimbal) m.guided = false;
+  if (m.guided && m.active && angleBetween(dir, scale(r, 1 / d)) > P.seekerGimbal) m.guided = false;
 
   // Proportional navigation: turn at N times the line-of-sight rate, limited in G.
   let accel = v3(0, 0, 0);
   if (m.guided && !target.crashed) {
-    const omega = scale(cross(r, sub(tVel, vel)), 1 / (d * d));
-    accel = scale(cross(omega, vel), MISSILE.navGain);
+    const omega = scale(cross(r, sub(steerVel, vel)), 1 / (d * d));
+    accel = scale(cross(omega, vel), P.navGain);
     const a = len(accel);
-    const aMax = MISSILE.maxG * G;
+    const aMax = P.maxG * G;
     if (a > aMax) accel = scale(accel, aMax / a);
   }
-  const thrust = m.age < MISSILE.boostTime ? MISSILE.boostAccel : 0;
-  const drag = MISSILE.drag * speed * speed + MISSILE.turnDrag * len(accel);
+  const thrust = m.age < P.boostTime ? P.boostAccel : 0;
+  const drag = P.drag * speed * speed + P.turnDrag * len(accel);
   vel = add(vel, scale(add(add(accel, scale(dir, thrust - drag)), v3(0, -G, 0)), dt));
 
   // Proximity fuze: closest approach during this step, with both moving in straight lines.
@@ -118,10 +215,10 @@ export function stepMissile(m: Missile, target: FlightState, dt: number): boolea
   m.vz = vel.z;
   m.age += dt;
 
-  if (armed && closest < MISSILE.fuze && !target.crashed) {
+  if (armed && closest < P.fuze && !target.crashed) {
     m.done = true;
     return true;
   }
-  if (m.age > MISSILE.maxTime || m.y <= 0 || (m.age > MISSILE.boostTime && len(vel) < MISSILE.minSpeed)) m.done = true;
+  if (m.age > P.maxTime || m.y <= 0 || (m.age > P.boostTime && len(vel) < P.minSpeed)) m.done = true;
   return false;
 }

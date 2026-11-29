@@ -10,6 +10,7 @@ import { ENEMY_JET } from './content/aircraft';
 import { createDuel, pilotContext, stepDuel, type Duel } from './sim/duel';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
+import { MRM } from './sim/missile';
 import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './sim/sensors';
 import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
@@ -44,7 +45,7 @@ const aimDirOf = () => ({ x: Math.sin(aimAz) * Math.cos(aimEl), y: Math.sin(aimE
 const HUD_MODES = ['full', 'combat', 'minimal'] as const;
 const DIFFICULTY_LABEL = { trainee: 'Trainee', rookie: 'Rookie', veteran: 'Veteran', ace: 'Ace' } as const;
 let shakeTime = 0;
-const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'), $('flare'), $('radar'));
+const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'), $('flare'), $('radar'), $('mrm'));
 
 let head = centeredHead();
 const bogeyDir = { x: 0, y: 0, z: -1 };
@@ -236,7 +237,7 @@ function frame(now: number): void {
     }
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
-    const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), dropFlare: controls.flare, radar: controls.radarOn, cue };
+    const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), fireRadarMissile: controls.takeRadarMissile(), dropFlare: controls.flare, radar: controls.radarOn, cue };
     acc += dt;
     while (acc >= STEP) {
       const bot = ai.decide(duel.b, duel.a, STEP, pilotContext(duel, 'b'));
@@ -244,6 +245,7 @@ function frame(now: number): void {
       // After the kill the fight is frozen; a surviving player keeps flying until the result screen.
       if (duel.result && isAlive(duel.a)) duel.a.state = step(duel.a.state, input, STEP, duel.a.airframe);
       player.fireMissile = false; // one launch per press
+      player.fireRadarMissile = false;
       for (const e of duel.events) {
         if (e.type === 'gun-hit' || e.type === 'missile-hit') {
           if (e.by === 'a') scoredHit = true;
@@ -311,6 +313,15 @@ function frame(now: number): void {
       ammo: duel.a.ammo,
       missiles: duel.a.missiles,
       flares: duel.a.flares,
+      chaff: duel.a.chaff,
+      radarMissiles: duel.a.radarMissiles,
+      trackRange: level !== 'none' ? Math.hypot(duel.a.track.pos.x - flight.x, duel.a.track.pos.y - flight.y, duel.a.track.pos.z - flight.z) : null,
+      mrmInRange:
+        duel.b.health > 0 &&
+        duel.a.radarOn &&
+        level === 'weapons' &&
+        duel.a.radarMissiles > 0 &&
+        Math.hypot(duel.a.track.pos.x - flight.x, duel.a.track.pos.y - flight.y, duel.a.track.pos.z - flight.z) <= MRM.maxRange,
       seeker: hasLock(duel.a) ? 'locked' : duel.a.lockTime > 0 ? 'tracking' : 'none',
       missileWarning: flying && pilotContext(duel, 'a').incoming.length > 0,
       scoredHit,

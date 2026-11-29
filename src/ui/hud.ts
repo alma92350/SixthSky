@@ -24,7 +24,13 @@ export interface HudFrame {
   health: number;
   ammo: number;
   missiles: number;
+  radarMissiles: number;
   flares: number;
+  chaff: number;
+  /** Estimated range to the enemy (m) when there is a track, for the radar-missile envelope cue. */
+  trackRange: number | null;
+  /** True inside the radar missile's launch range with a weapons-quality track and the radar on. */
+  mrmInRange: boolean;
   /** A vague contact (suspected): an uncertainty circle at the estimate, radius in pixels; null otherwise. */
   contact: (ScreenPoint & { radiusPx: number }) | null;
   /** Sensor track on the enemy (FR-05). */
@@ -91,7 +97,7 @@ export class Hud {
     this.padlockLabel.classList.toggle('out', f.padlock === 'out');
     this.padlockLabel.textContent = f.padlock === 'out' ? 'PADLOCK · TARGET OUT OF VIEW' : 'PADLOCK';
 
-    this.weapons.textContent = `GUN ${f.ammo} · MSL ${f.missiles} · FLR ${f.flares}${f.seeker === 'locked' ? ' · LOCK' : ''}`;
+    this.weapons.textContent = `GUN ${f.ammo} · MSL ${f.missiles} · MRM ${f.radarMissiles} · FLR ${f.flares} · CHF ${f.chaff}${f.seeker === 'locked' ? ' · LOCK' : ''}`;
     this.hp.textContent = `HP ${Math.ceil(f.health)}`;
     this.hp.classList.toggle('low', f.health <= 40);
     this.mwarn.hidden = !f.missileWarning;
@@ -106,7 +112,9 @@ export class Hud {
       this.contactMark.style.transform = `translate(${f.contact.x - r}px, ${f.contact.y - r}px)`;
     } else this.contactMark.hidden = true;
     const trackText = { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[f.track];
-    this.sensorLine.textContent = `RDR ${f.radarOn ? 'ON' : 'OFF'} · ${trackText}`;
+    const rangeText = f.trackRange !== null && f.track !== 'none' ? ` · ${(f.trackRange / 1000).toFixed(1)} km` : '';
+    this.sensorLine.textContent = `RDR ${f.radarOn ? 'ON' : 'OFF'} · ${trackText}${rangeText}${f.mrmInRange ? ' · MRM RNG' : ''}`;
+    this.sensorLine.classList.toggle('shoot', f.mrmInRange);
     this.spike.hidden = !f.spiked;
     if (f.threatArrow) {
       this.arrow.hidden = false;

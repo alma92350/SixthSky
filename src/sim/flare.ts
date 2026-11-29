@@ -66,3 +66,16 @@ export function decoyChance(m: Missile, target: FlightState): number {
 }
 
 export const flarePos = (f: Flare): V3 => ({ x: f.x, y: f.y, z: f.z });
+
+/**
+ * Chaff (FR-09), released together with each flare: a cloud of foil that can steal an ACTIVE radar seeker.
+ * On its own it rarely works; while the jet is notching (flying across the seeker's line of sight) the seeker
+ * already struggles to tell the jet from the clutter, and chaff often finishes the job.
+ * Like flares, each further bundle against the same seeker works half as often.
+ */
+export const CHAFF = { perJet: 24, base: 0.05, notchBonus: 0.2, rejection: 0.5 };
+
+export function chaffChance(m: Missile, target: FlightState, notching: boolean): number {
+  if (m.kind !== 'radar' || !m.active) return 0;
+  return (CHAFF.base + (notching ? CHAFF.notchBonus : 0)) * CHAFF.rejection ** m.chaffSeen;
+}

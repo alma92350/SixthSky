@@ -3,6 +3,15 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.3.0 — 2026-11-29
+
+Stage 1c, part 1: fighting beyond visual range.
+
+- **Radar missile (MRM)**: T, the MRM touch button or gamepad RB. Needs the radar on and a weapons-quality track (`WPN`); the HUD shows the range and `MRM RNG` when you are in launch range (25 km head-on). It flies on your radar's datalink, then its own seeker takes over for the last 7 km: keep the radar on to guide it.
+- **Chaff and notching**: C now releases chaff with each flare. Against a radar missile, turn 90° to it (notch) and release chaff: together they defeat about 4 in 10 shots; chaff alone rarely does.
+- **The bot** fires radar missiles from beyond visual range and defends by notching with chaff.
+- HUD: `MRM` and `CHF` counts, range to the contact; SPIKE warning moved to the top right; phone buttons rearranged (RDR beside FLR).
+
 ## 0.2.0 — 2026-11-29
 
 Everything from stage 1b plus the start of stage 1c (pull requests #1–#13):

@@ -7,10 +7,11 @@ import { makeState, step, type Airframe, type FlightState } from '../flight/mode
 import { isConscious, stepPilot } from '../flight/pilot';
 import { GUN, gunSolution, hitChance } from './gun';
 import { hasLock, isAlive, makeFighter, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
-import { launchMissile, MISSILE, missilePos, missileVel, seekerSees, stepMissile, type Missile, type Side } from './missile';
+import { datalink, isNotching, launchMissile, MISSILE, missilePos, missileVel, MRM, seekerSees, stepMissile, type Missile, type Side } from './missile';
 import { Rng } from './rng';
-import { decoyChance, FLARE, releaseFlare, stepFlare, type Flare } from './flare';
-import { radarWarning, updateTrack, type SensorInputs } from './sensors';
+import { len, sub } from './vec';
+import { chaffChance, decoyChance, FLARE, releaseFlare, stepFlare, type Flare } from './flare';
+import { radarWarning, trackLevel, TRACK, updateTrack, type SensorInputs } from './sensors';
 
 export interface DuelSide {
   state: FlightState;
@@ -72,7 +73,7 @@ export function createDuel(seed: number, a: Fighter, b: Fighter): Duel {
 export function pilotContext(d: Duel, side: Side): PilotContext {
   const live = d.missiles.filter((m) => !m.done);
   return {
-    incoming: live.filter((m) => m.target === side && m.guided).map((m) => ({ pos: missilePos(m), vel: missileVel(m) })),
+    incoming: live.filter((m) => m.target === side && m.guided).map((m) => ({ pos: missilePos(m), vel: missileVel(m), kind: m.kind })),
     ownMissilesInFlight: live.filter((m) => m.owner === side).length,
     spiked: radarWarning(sensorInputs(d, side)),
   };
@@ -118,18 +119,40 @@ function weapons(d: Duel, side: Side, cmd: Command, dt: number): void {
     me.missileCooldown = MISSILE.cooldown;
     d.events.push({ type: 'launch', by: side });
   }
+  // Radar missile: needs the radar on and a weapons-quality track; it starts with the shooter's estimate.
+  me.mrmCooldown = Math.max(0, me.mrmCooldown - dt);
+  if (cmd.fireRadarMissile && me.radarOn && trackLevel(me.track) === 'weapons' && me.radarMissiles > 0 && me.mrmCooldown === 0) {
+    const range = len(sub(me.track.pos, { x: me.state.x, y: me.state.y, z: me.state.z }));
+    if (range >= MRM.minRange && range <= MRM.maxRange) {
+      d.missiles.push(launchMissile(d.nextMissileId++, side, other(side), me.state, 'radar', { pos: me.track.pos, vel: me.track.vel }));
+      me.radarMissiles -= 1;
+      me.mrmCooldown = MRM.cooldown;
+      d.events.push({ type: 'launch', by: side });
+    }
+  }
   me.flareCooldown = Math.max(0, me.flareCooldown - dt);
-  if (cmd.dropFlare && me.flares > 0 && me.flareCooldown === 0) {
-    d.flares.push(releaseFlare(me.state));
-    me.flares -= 1;
+  if (cmd.dropFlare && (me.flares > 0 || me.chaff > 0) && me.flareCooldown === 0) {
+    if (me.flares > 0) {
+      d.flares.push(releaseFlare(me.state));
+      me.flares -= 1;
+    }
+    const chaffOut = me.chaff > 0;
+    if (chaffOut) me.chaff -= 1;
     me.flareCooldown = FLARE.cooldown;
     d.events.push({ type: 'flare', by: side });
-    // Each enemy missile tracking this jet gets one chance to be fooled by this flare.
+    // Each enemy missile tracking this jet gets one chance to be fooled: IR by the flare, an active radar
+    // seeker by the chaff (much better while the jet is notching).
     for (const m of d.missiles) {
       if (m.done || !m.guided || m.target !== side) continue;
-      const p = decoyChance(m, me.state);
-      m.flaresSeen += 1;
-      if (d.rng.next() < p) {
+      let p = 0;
+      if (m.kind === 'ir') {
+        p = decoyChance(m, me.state);
+        m.flaresSeen += 1;
+      } else if (chaffOut && m.active) {
+        p = chaffChance(m, me.state, isNotching(m, me.state));
+        m.chaffSeen += 1;
+      }
+      if (p > 0 && d.rng.next() < p) {
         m.guided = false;
         d.events.push({ type: 'decoyed', by: side });
       }
@@ -172,8 +195,21 @@ export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): voi
   for (const m of d.missiles) {
     if (m.done) continue;
     const target = d[m.target];
+    if (m.kind === 'radar' && m.guided) {
+      const shooter = d[m.owner];
+      // Mid-course: datalink updates while the shooter's radar holds him.
+      if (!m.active && shooter.radarOn && shooter.health > 0 && shooter.track.quality >= TRACK.tracked) datalink(m, shooter.track.pos, shooter.track.vel);
+      // Terminal: the first time the active seeker sees him notching, he may drop out of its Doppler gate.
+      if (m.active && !m.notchRolled && isNotching(m, target.state)) {
+        m.notchRolled = true;
+        if (d.rng.next() < MRM.notchChance) {
+          m.guided = false;
+          d.events.push({ type: 'decoyed', by: m.target });
+        }
+      }
+    }
     if (stepMissile(m, target.state, dt)) {
-      target.health = Math.max(0, target.health - MISSILE.damage);
+      target.health = Math.max(0, target.health - (m.kind === 'radar' ? MRM.damage : MISSILE.damage));
       d.lastDamage[m.target] = 'missile';
       d.events.push({ type: 'missile-hit', by: m.owner });
     } else if (m.done) d.events.push({ type: 'missile-miss', by: m.owner });
