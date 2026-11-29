@@ -152,8 +152,8 @@ for (const [name, ctxOpts] of [
   if (name === 'phone') await page.selectOption('select[name=touchLayout]', 'mirrored');
   await page.click('#close-settings');
   const set = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-  check(set?.version === 6 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
-  check((await page.locator('#fly').textContent()) === 'Duel · Trainee', `${name}: the Duel button shows the difficulty`);
+  check(set?.version === 7 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
+  check((await page.locator('#fly').textContent()) === 'Duel · Trainee · Warden', `${name}: the Duel button shows the difficulty and the jet`);
   if (name === 'phone') {
     check(set?.settings?.touchLayout === 'mirrored', `${name}: left-handed layout saved`);
     await page.click('#fly');
@@ -212,7 +212,7 @@ for (const [name, ctxOpts] of [
     await page.click('#to-menu');
     check(await page.locator('#fly').isVisible(), `${name}: back to the menu from the result screen`);
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-    check(after?.stats?.duelsLost === 1 && after?.version === 6, `${name}: the lost duel is saved`);
+    check(after?.stats?.duelsLost === 1 && after?.version === 7, `${name}: the lost duel is saved`);
   }
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();
@@ -230,6 +230,12 @@ for (const [name, ctxOpts] of [
   await page.waitForTimeout(2500);
   check(/JETS LEFT/.test(await page.locator('#hud-sensors').textContent()), 'skirmish: HUD counts the enemy jets left');
   check(errors.length === 0, `skirmish: no page errors ${errors.join(' | ')}`);
+  // Hero jets: Settings lists all three; a new pilot has only the Warden open.
+  await page.goto(base);
+  await page.click('#open-settings');
+  check((await page.locator('#jet-select option').count()) === 3, 'jets: Settings lists three jets');
+  check((await page.locator('#jet-select option:disabled').count()) === 2, 'jets: Monolith and Harrow start locked');
+  await page.click('#close-settings');
   // Academy: the lesson list opens, a lesson starts and its first step shows at the top of the screen.
   await page.goto(base);
   await page.click('#open-academy');

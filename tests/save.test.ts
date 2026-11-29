@@ -55,7 +55,7 @@ describe('saves', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.save.version).toBe(SAVE_VERSION);
-    expect(r.save.settings).toEqual({ assist: 'manual', invertPitch: true, sensitivity: 1.4, quality: 'high', reducedMotion: true, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie' });
+    expect(r.save.settings).toEqual({ assist: 'manual', invertPitch: true, sensitivity: 1.4, quality: 'high', reducedMotion: true, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie', jet: 'warden' });
     expect(r.save.stats.duelsWon).toBe(2);
   });
 
@@ -65,7 +65,23 @@ describe('saves', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.save.version).toBe(SAVE_VERSION);
-    expect(r.save.settings).toMatchObject({ assist: 'standard', sound: false, gyro: true, touchLayout: 'mirrored', mouseAim: false, hudMode: 'full', difficulty: 'rookie' });
+    expect(r.save.settings).toMatchObject({ assist: 'standard', sound: false, gyro: true, touchLayout: 'mirrored', mouseAim: false, hudMode: 'full', difficulty: 'rookie', jet: 'warden' });
+  });
+
+  it('migrates a v6 save to v7, flying the Warden until another jet is chosen', () => {
+    const v6 = { version: 6, settings: { difficulty: 'ace', sound: false }, academy: ['flight'], stats: { skirmishesWon: 2 } };
+    const r = deserialize(JSON.stringify(v6));
+    if (!r.ok) throw new Error('should load');
+    expect(r.save.version).toBe(SAVE_VERSION);
+    expect(r.save.settings).toMatchObject({ difficulty: 'ace', sound: false, jet: 'warden' });
+    expect(r.save.academy).toEqual(['flight']);
+    expect(r.save.stats.skirmishesWon).toBe(2);
+  });
+
+  it('rejects an unknown jet in a save', () => {
+    const r = deserialize(JSON.stringify({ version: 7, settings: { jet: 'something-real' } }));
+    if (!r.ok) throw new Error('should load');
+    expect(r.save.settings.jet).toBe('warden');
   });
 
   it('migrates a v5 save to v6, keeping its data and adding Academy progress and Skirmish results', () => {

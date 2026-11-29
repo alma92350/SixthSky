@@ -3,6 +3,16 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.13.0 — 2026-11-29
+
+Stage 2, part 4: two more jets to fly.
+
+- **Monolith** ("mothership"): the longest-ranged radar, four radar missiles and three Wisps (its back-seater runs them), but slow to roll and poor in a low-speed turning fight. Unlocks when you finish the Academy or reach pilot level 3.
+- **Harrow** ("brawler"): out-turns the others at low speed, four IR missiles and extra flares and chaff. While its radar is on it jams: enemy radar reaches 40% less far against it (though its emissions still give it away). It is the easiest jet to see. Unlocks with a Skirmish win or at pilot level 5.
+- Choose your jet in **Settings** (Duel and Skirmish; the Academy and friend duels stay on the Warden). Locked jets say how to unlock them; the result screen tells you when one unlocks. The Duel button shows the jet you fly.
+- Fixed: the Academy's first-time XP now counts toward your level straight away.
+- Saves move to version 7 (the chosen jet); older saves upgrade automatically.
+
 ## 0.12.0 — 2026-11-29
 
 Stage 2, part 3: the Academy.
