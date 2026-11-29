@@ -124,6 +124,12 @@ export class World {
     this.airframe.updateMatrixWorld(true);
   }
 
+  /** Where the pilot is looking (world unit vector): the camera's forward axis, the headset's in VR. */
+  viewDirection(): { x: number; y: number; z: number } {
+    this.camera.getWorldDirection(this.tmpA);
+    return { x: this.tmpA.x, y: this.tmpA.y, z: this.tmpA.z };
+  }
+
   /** Unit vector from the pilot's eye to the bogey, in world axes. */
   bogeyDirection(out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
     this.tmpA.copy(this.bogeyPos).sub(this.eye).normalize();

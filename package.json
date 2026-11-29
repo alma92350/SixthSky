@@ -1,6 +1,6 @@
 {
   "name": "sixthsky",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Sixth Sky: first-person sixth-generation fighter dogfights in the browser (PC, phones, later WebXR on Quest).",
@@ -16,6 +16,7 @@
   "devDependencies": {
     "@types/three": "^0.170.0",
     "@types/webxr": "^0.5.24",
+    "iwer": "^2.8.0",
     "typescript": "5.8.3",
     "vite": "6.3.5",
     "vitest": "3.2.4"
