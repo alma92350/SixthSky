@@ -3,6 +3,24 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.15.0 — 2026-11-29
+
+Stage 2, part 6: the first campaign arc. With it, all of stage 2's content is in.
+
+- **Campaign · Lantern** (menu): 2038, the fictional Veil Islands. You fly the Warden as Lantern 1 through eight missions that open one after another, each with a briefing, objectives on screen and radio chatter from Overwatch and your wingman:
+  1. First Watch: intercept a lone intruder.
+  2. Quiet Hunter: down a Ronin with a radar missile (no IR missiles today).
+  3. Shepherd: escort; lose no Wisp.
+  4. Dark Sensor: a night sensor duel; switching your radar on fails the mission.
+  5. Knife Range: guns only, head-on with an ace.
+  6. Squadron: a leader, his wingman and a Shrike.
+  7. Jammer: hunt a Harrow that is jamming your radar.
+  8. Sixth Sky: the final battle against three jets and their Shrikes.
+- The enemy flies at the mission's own skill (the Trainee setting keeps every mission at Trainee). A completed mission gives 60 XP the first time.
+- Night missions have a dark sky and shorter visibility.
+- During lessons and missions the heading moves down above the G line, so the objective panel has the top of the screen.
+- Saves move to version 8 (campaign progress); older saves upgrade automatically.
+
 ## 0.14.0 — 2026-11-29
 
 Stage 2, part 5: move your progress to another device by QR code.

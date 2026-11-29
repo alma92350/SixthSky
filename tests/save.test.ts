@@ -68,6 +68,16 @@ describe('saves', () => {
     expect(r.save.settings).toMatchObject({ assist: 'standard', sound: false, gyro: true, touchLayout: 'mirrored', mouseAim: false, hudMode: 'full', difficulty: 'rookie', jet: 'warden' });
   });
 
+  it('migrates a v7 save to v8, keeping everything and starting the campaign from the beginning', () => {
+    const v7 = { version: 7, pilot: { callsign: 'Kestrel', level: 6, xp: 540 }, academy: ['flight', 'guns'], settings: { jet: 'harrow' } };
+    const r = deserialize(JSON.stringify(v7));
+    if (!r.ok) throw new Error('should load');
+    expect(r.save.version).toBe(SAVE_VERSION);
+    expect(r.save.settings.jet).toBe('harrow');
+    expect(r.save.academy).toEqual(['flight', 'guns']);
+    expect(r.save.campaign).toEqual([]);
+  });
+
   it('migrates a v6 save to v7, flying the Warden until another jet is chosen', () => {
     const v6 = { version: 6, settings: { difficulty: 'ace', sound: false }, academy: ['flight'], stats: { skirmishesWon: 2 } };
     const r = deserialize(JSON.stringify(v6));

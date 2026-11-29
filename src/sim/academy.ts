@@ -30,8 +30,8 @@ export interface Lesson {
   title: string;
   summary: string;
   setup: (seed: number) => Duel;
-  /** The enemy's controls each step (lessons script it; no AI). */
-  enemy: (d: Duel) => Command;
+  /** The enemy's controls each step (lessons script it). Absent: the AI flies the enemy (campaign missions). */
+  enemy?: (d: Duel) => Command;
   /** Called after every simulation step: scripted events. */
   script?: (d: Duel) => void;
   /** Start with the radar off (the lesson asks to switch it on). */

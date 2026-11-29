@@ -37,6 +37,8 @@ export class World {
   private readonly blast = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }));
   private blastAge = 0;
 
+  private hemi!: THREE.HemisphereLight;
+  private sun!: THREE.DirectionalLight;
   private qualityCap = 1.5;
   private renderScale = 1;
 
@@ -48,8 +50,10 @@ export class World {
     this.scene.background = sky;
     this.scene.fog = new THREE.Fog(sky, 4000, 38000);
 
-    this.scene.add(new THREE.HemisphereLight(0xdfeeff, 0x2a4058, 1.4));
+    this.hemi = new THREE.HemisphereLight(0xdfeeff, 0x2a4058, 1.4);
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xfff2dd, 1.6);
+    this.sun = sun;
     sun.position.set(-1, 2, -1.5);
     this.scene.add(sun);
 
@@ -66,6 +70,19 @@ export class World {
     this.head.add(this.camera);
     this.airframe.add(this.cockpit.group, this.head);
     this.scene.add(this.airframe);
+  }
+
+  /** Night (campaign): a dark sky and dim light, so the fight is found by sensors more than by eye. */
+  setNight(on: boolean): void {
+    const sky = new THREE.Color(on ? 0x0b1424 : 0x8fb8e0);
+    this.scene.background = sky;
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color = sky;
+      this.scene.fog.far = on ? 16000 : 38000;
+      this.scene.fog.near = on ? 1500 : 4000;
+    }
+    this.hemi.intensity = on ? 0.35 : 1.4;
+    this.sun.intensity = on ? 0.25 : 1.6;
   }
 
   /** Graphics quality: caps the render resolution (low saves battery and heat on phones). */

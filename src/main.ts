@@ -17,7 +17,8 @@ import { hasLock, isAlive, makeFighter, type Command, type Fighter } from './sim
 import { GUN, pipperDirection } from './sim/gun';
 import { launchZone } from './sim/missile';
 import { situationPicture, type SituationItem } from './ui/situation';
-import { LESSONS, LessonRun, lessonById } from './sim/academy';
+import { LESSONS, LessonRun, lessonById, type Lesson } from './sim/academy';
+import { missionById, missionOpen, MISSIONS, radioDue, type Mission } from './sim/campaign';
 import { JET_IDS, JETS, makeJet, type JetId } from './sim/jets';
 import { jetUnlocked, UNLOCK_RULES } from './core/progress';
 import { AIRCRAFT } from './content/aircraft';
@@ -81,12 +82,19 @@ const SQUADRON = {
   ace: { jetsB: 2, dronesB: 2, jetsGunOnly: false },
 } as const;
 /** What the player flies against the AI: a Duel (one Ronin) or a Skirmish (a whole squadron). */
-type Game = 'duel' | 'skirmish' | 'academy';
+type Game = 'duel' | 'skirmish' | 'academy' | 'campaign';
 let game: Game = 'duel';
-/** The Academy lesson being flown (game 'academy'), and the fight events since its last check. */
+/** The Academy lesson or campaign mission being flown, and the fight events since its last check. */
 let lessonRun: LessonRun | null = null;
 let lessonEvents: DuelEvent[] = [];
 let lessonShown = '';
+/** Campaign radio: lines already played this mission, and the line on screen with its time left. */
+let radioPlayed = new Set<number>();
+let radioLeft = 0;
+/** True while flying an Academy lesson or a campaign mission (objectives on the HUD, no free result). */
+const guided = (): boolean => (game === 'academy' || game === 'campaign') && lessonRun !== null;
+/** The list the current lesson or mission belongs to. */
+const courseList = (): readonly Lesson[] => (game === 'campaign' ? MISSIONS : LESSONS);
 
 let duel: Duel = newDuel(1);
 let ai = new Bot(1);
@@ -120,7 +128,7 @@ function playerJet(): JetId {
 
 function newDuel(seed: number): Duel {
   const start = initialState();
-  if (game === 'academy' && lessonRun) return lessonRun.lesson.setup(seed);
+  if (guided()) return lessonRun!.lesson.setup(seed);
   const jet = playerJet();
   const dronesA = JETS[jet].drones;
   const opts = game === 'skirmish' ? { dronesA, ...SQUADRON[save.settings.difficulty], kind: 'skirmish' as const } : { dronesA, dronesB: ENEMY_DRONES[save.settings.difficulty] };
@@ -177,7 +185,7 @@ function unlockNote(before: JetId[]): string {
 }
 
 /** Banks a flight; a win or loss goes to the Duel or the Skirmish record (the Academy keeps its own). */
-function bankFlight(outcome: 'won' | 'lost' | 'none', kind: 'duel' | 'skirmish' | 'academy' = 'duel'): void {
+function bankFlight(outcome: 'won' | 'lost' | 'none', kind: 'duel' | 'skirmish' | 'academy' | 'campaign' = 'duel'): void {
   save.stats.flights += 1;
   save.stats.flightSeconds += Math.round(flightSeconds);
   save.pilot.xp += Math.floor(flightSeconds / 10) + (outcome === 'won' ? 50 : 0);
@@ -211,21 +219,27 @@ function showLessonResult(run: LessonRun): void {
   flying = false;
   const done = run.complete;
   const l = run.lesson;
-  const first = done && !save.academy.includes(l.id);
+  const campaign = game === 'campaign';
+  const record = campaign ? save.campaign : save.academy;
+  const first = done && !record.includes(l.id);
   const before = unlockedJets();
-  if (first) save.academy.push(l.id);
-  if (first) save.pilot.xp += 30; // before banking, so the level counts it
-  bankFlight('none', 'academy');
+  if (first) record.push(l.id);
+  const bonus = campaign ? 60 : 30;
+  if (first) save.pilot.xp += bonus; // before banking, so the level counts it
+  bankFlight('none', campaign ? 'campaign' : 'academy');
   const unlock = unlockNote(before);
-  const next = LESSONS[LESSONS.indexOf(l) + 1];
-  $('result-title').textContent = done ? 'LESSON COMPLETE' : 'TRY AGAIN';
-  $('result-detail').textContent = (done ? `${l.title}: done.${first ? ' +30 XP.' : ''} ${next ? `Next: ${next.title}.` : 'You have finished the Academy.'}` : `${l.title}: ${run.failure ?? ''}`) + unlock;
+  const list = courseList();
+  const next = list[list.indexOf(l) + 1];
+  const word = campaign ? 'MISSION' : 'LESSON';
+  $('result-title').textContent = done ? `${word} COMPLETE` : campaign ? 'MISSION FAILED' : 'TRY AGAIN';
+  $('result-detail').textContent = (done ? `${l.title}: done.${first ? ` +${bonus} XP.` : ''} ${next ? `Next: ${next.title}.` : campaign ? 'You have finished the Lantern arc.' : 'You have finished the Academy.'}` : `${l.title}: ${run.failure ?? ''}`) + unlock;
   $('result').className = done ? 'win' : 'loss';
-  $('again').textContent = done ? (next ? 'Next lesson' : 'Fly a Duel') : 'Try again';
+  $('again').textContent = done ? (next ? (campaign ? 'Next mission' : 'Next lesson') : 'Fly a Duel') : 'Try again';
   $('again').hidden = false;
   $('result').hidden = false;
-  xrResult = { title: done ? 'LESSON COMPLETE' : 'TRY AGAIN', win: done, hint: done ? (next ? 'A: NEXT LESSON    B: LEAVE VR' : 'A: DUEL    B: LEAVE VR') : 'A: TRY AGAIN    B: LEAVE VR' };
+  xrResult = { title: done ? `${word} COMPLETE` : 'TRY AGAIN', win: done, hint: done ? (next ? `A: NEXT ${word}    B: LEAVE VR` : 'A: DUEL    B: LEAVE VR') : 'A: TRY AGAIN    B: LEAVE VR' };
   renderAcademy();
+  renderCampaign();
 }
 
 /** The lesson panel: "Title · 2/4: what to do" and, on a second line, how. */
@@ -238,8 +252,9 @@ function lessonLine(run: LessonRun): string {
 
 /** "Fight again" / "Next lesson" / "Try again", by what was just flown. */
 function again(): void {
-  if (game === 'academy' && lessonRun) {
-    const next = LESSONS[LESSONS.indexOf(lessonRun.lesson) + 1];
+  if (guided() && lessonRun) {
+    const list = courseList();
+    const next = list[list.indexOf(lessonRun.lesson) + 1];
     if (lessonRun.complete) {
       if (next) lessonRun = new LessonRun(next);
       else {
@@ -248,7 +263,7 @@ function again(): void {
         return;
       }
     }
-    startFlight('ai', 'academy');
+    startFlight('ai', game);
     return;
   }
   startFlight('ai');
@@ -260,6 +275,35 @@ function startLesson(id: string): void {
   lessonRun = new LessonRun(l);
   $('academy').hidden = true;
   startFlight('ai', 'academy');
+}
+
+function startMission(id: string): void {
+  const m = missionById(id);
+  if (!m) return;
+  lessonRun = new LessonRun(m);
+  $('campaign').hidden = true;
+  startFlight('ai', 'campaign');
+}
+
+/** The campaign list: done missions ticked, the next one open, the rest locked; tapping one shows its briefing. */
+function renderCampaign(): void {
+  const list = $('campaign-list');
+  list.replaceChildren(
+    ...MISSIONS.map((m, i) => {
+      const b = document.createElement('button');
+      const open = missionOpen(save.campaign, i);
+      b.className = 'lesson';
+      b.disabled = !open;
+      b.textContent = `${save.campaign.includes(m.id) ? '✓ ' : open ? '' : '🔒 '}${i + 1}. ${m.title}: ${m.summary}`;
+      b.addEventListener('click', () => {
+        $('campaign-brief-title').textContent = `${i + 1}. ${m.title}`;
+        $('campaign-brief-text').textContent = m.briefing;
+        $('campaign-brief').hidden = false;
+        $('campaign-fly').onclick = () => startMission(m.id);
+      });
+      return b;
+    }),
+  );
 }
 
 function renderAcademy(): void {
@@ -277,7 +321,7 @@ function renderAcademy(): void {
 
 /** The duel is over: bank it and show what happened. */
 function showResult(): void {
-  if (game === 'academy' && lessonRun) {
+  if (guided() && lessonRun) {
     showLessonResult(lessonRun);
     return;
   }
@@ -320,7 +364,10 @@ function showResult(): void {
 
 function startFlight(m: Mode = 'ai', g: Game = m === 'ai' ? game : 'duel'): void {
   game = g;
-  if (game === 'academy' && lessonRun) lessonRun = new LessonRun(lessonRun.lesson); // a fresh try
+  if (guided()) lessonRun = new LessonRun(lessonRun!.lesson); // a fresh try
+  radioPlayed = new Set();
+  radioLeft = 0;
+  world.setNight(game === 'campaign' && !!(lessonRun?.lesson as Mission | undefined)?.night);
   lessonEvents = [];
   lessonShown = '';
   audio.start(); // always from a click or key press, as browsers require
@@ -338,7 +385,9 @@ function startFlight(m: Mode = 'ai', g: Game = m === 'ai' ? game : 'duel'): void
   world.setBogeyVisible(true);
   head = centeredHead();
   controls.resetView();
-  if (game === 'academy' && lessonRun?.lesson.radarOff) controls.radarOn = false;
+  if (guided() && lessonRun?.lesson.radarOff) controls.radarOn = false;
+  // Campaign missions set how well the enemy flies (the Trainee setting keeps everything at Trainee).
+  if (game === 'campaign' && lessonRun) ai = new Bot(seed, BOT_SKILLS[save.settings.difficulty === 'trainee' ? 'trainee' : (lessonRun.lesson as Mission).skill]);
   gyro.recenter(); // the grip at the start is "stick centred"
   aimAz = pathAttitude(duel[my].state).heading;
   aimEl = 0;
@@ -358,7 +407,7 @@ function isTouch(): boolean {
 }
 
 function renderMenu(): void {
-  $('pilot').textContent = `${save.pilot.callsign} · level ${save.pilot.level} · ${save.stats.flights} flights · duels ${save.stats.duelsWon}–${save.stats.duelsLost} · skirmishes ${save.stats.skirmishesWon}–${save.stats.skirmishesLost} · Academy ${save.academy.length}/${LESSONS.length}`;
+  $('pilot').textContent = `${save.pilot.callsign} · level ${save.pilot.level} · ${save.stats.flights} flights · duels ${save.stats.duelsWon}–${save.stats.duelsLost} · skirmishes ${save.stats.skirmishesWon}–${save.stats.skirmishesLost} · Academy ${save.academy.length}/${LESSONS.length} · campaign ${save.campaign.length}/${MISSIONS.length}`;
   $('fly').textContent = `Duel · ${DIFFICULTY_LABEL[save.settings.difficulty]} · ${AIRCRAFT[playerJet()].name}`;
   const sq = SQUADRON[save.settings.difficulty];
   $('skirmish').textContent = `Skirmish · ${1 + sq.jetsB} jets, ${sq.dronesB} drone${sq.dronesB === 1 ? '' : 's'}`;
@@ -502,9 +551,10 @@ function frame(now: number): void {
       acc += dt;
       while (acc >= STEP) {
         // The other side: the friend's latest controls, or the bot fighting whichever of our aircraft it chose.
-        const other = mode === 'host' ? remoteCmd : game === 'academy' && lessonRun ? lessonRun.lesson.enemy(duel) : ai.decide(duel[op], entity(duel, duel[op].targetId) ?? duel[my], STEP, pilotContext(duel, op));
+        const scripted = (game === 'academy' || game === 'campaign') && lessonRun?.lesson.enemy;
+        const other = mode === 'host' ? remoteCmd : scripted ? scripted(duel) : ai.decide(duel[op], entity(duel, duel[op].targetId) ?? duel[my], STEP, pilotContext(duel, op));
         stepDuel(duel, player, other, STEP);
-        if (game === 'academy' && lessonRun) {
+        if (guided() && lessonRun) {
           lessonEvents.push(...duel.events);
           lessonRun.lesson.script?.(duel);
         }
@@ -546,7 +596,7 @@ function frame(now: number): void {
       }
     }
     flightSeconds += dt;
-    if (game === 'academy' && lessonRun) {
+    if (guided() && lessonRun) {
       lessonRun.check({ d: duel, padlock: controls.padlock, events: lessonEvents });
       lessonEvents = [];
       if (duel.result && !lessonRun.complete && !lessonRun.failure) lessonRun.failure = duel.result.winner === my ? 'He went down before the lesson was done.' : 'You went down.';
@@ -645,10 +695,22 @@ function frame(now: number): void {
     dt,
   );
   // Academy: the current step on the HUD (only rewritten when it changes).
-  const lessonText = game === 'academy' && lessonRun && flying ? lessonLine(lessonRun) : '';
+  // Campaign radio: one line at a time, about seven seconds each.
+  if (game === 'campaign' && lessonRun && flying) {
+    const due = radioDue(lessonRun.lesson as Mission, duel.t, lessonRun.step, radioPlayed);
+    const line = due[due.length - 1];
+    if (line) {
+      $('radio').textContent = `${line.from}: ${line.text}`;
+      radioLeft = 7;
+    }
+  }
+  radioLeft = Math.max(0, radioLeft - dt);
+  $('radio').hidden = radioLeft <= 0 || !flying;
+  const lessonText = guided() && flying ? lessonLine(lessonRun!) : '';
   if (lessonText !== lessonShown) {
     lessonShown = lessonText;
     $('lesson').hidden = !lessonText;
+    document.body.classList.toggle('guided', !!lessonText);
     const [what, how] = lessonText.split('\n');
     $('lesson-step').textContent = what ?? '';
     $('lesson-how').textContent = how ?? '';
@@ -728,7 +790,7 @@ function updateXrHud(flight: FlightState, tgt: Fighter, level: ReturnType<typeof
       inNez: alive && me.radarOn && level === 'weapons' && me.radarMissiles > 0 && range <= launchZone(flight, me.track.pos, me.track.vel).nez,
       alert: !flying ? null : ctx.incoming.length > 0 ? 'MISSILE' : flight.stalled ? 'STALL' : vis.warning ? 'G-LOC RISK' : ctx.spiked ? 'SPIKE' : null,
       hit: scoredHit,
-      lesson: game === 'academy' && lessonRun && flying && !lessonRun.complete ? lessonRun.lesson.steps[lessonRun.step]!.text.toUpperCase() : null,
+      lesson: guided() && lessonRun && flying && !lessonRun.complete ? lessonRun.lesson.steps[lessonRun.step]!.text.toUpperCase() : null,
       wingmen: duel.drones.some((dr) => dr.side === my) ? `${duel.drones.filter((dr) => dr.side === my && entity(duel, dr.id)).length} WISP ${duel.orders[my].order.toUpperCase()} ${duel.orders[my].weaponsFree ? 'FREE' : 'HOLD'}` : null,
       grabbing: !!xrNow?.grabbing,
       result: flying ? null : xrResult ?? { title: 'SIXTH SKY', win: true, hint: 'A: DUEL    B: LEAVE VR' },
@@ -1002,6 +1064,12 @@ $('open-transfer').addEventListener('click', () => void openTransfer());
 $('transfer-close').addEventListener('click', () => ($('transfer').hidden = true));
 $('transfer-copy').addEventListener('click', () => void copyText($<HTMLTextAreaElement>('transfer-code').value));
 $('transfer-load').addEventListener('click', () => void loadTransferCode($<HTMLTextAreaElement>('transfer-input').value));
+$('open-campaign').addEventListener('click', () => {
+  renderCampaign();
+  $('campaign-brief').hidden = true;
+  $('campaign').hidden = false;
+});
+$('campaign-close').addEventListener('click', () => ($('campaign').hidden = true));
 $('open-academy').addEventListener('click', () => {
   renderAcademy();
   $('academy').hidden = false;
