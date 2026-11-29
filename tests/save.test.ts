@@ -54,9 +54,18 @@ describe('saves', () => {
     const r = deserialize(JSON.stringify(v2));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.save.version).toBe(3);
-    expect(r.save.settings).toEqual({ assist: 'manual', invertPitch: true, sensitivity: 1.4, quality: 'high', reducedMotion: true, sound: true, gyro: false, touchLayout: 'standard' });
+    expect(r.save.version).toBe(SAVE_VERSION);
+    expect(r.save.settings).toEqual({ assist: 'manual', invertPitch: true, sensitivity: 1.4, quality: 'high', reducedMotion: true, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie' });
     expect(r.save.stats.duelsWon).toBe(2);
+  });
+
+  it('migrates a v3 save to v4, keeping its settings and adding mouse aim and HUD mode', () => {
+    const v3 = { version: 3, settings: { assist: 'standard', sound: false, gyro: true, touchLayout: 'mirrored' } };
+    const r = deserialize(JSON.stringify(v3));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.save.version).toBe(4);
+    expect(r.save.settings).toMatchObject({ assist: 'standard', sound: false, gyro: true, touchLayout: 'mirrored', mouseAim: false, hudMode: 'full', difficulty: 'rookie' });
   });
 
   it('replaces junk values from a hand-edited import with defaults', () => {

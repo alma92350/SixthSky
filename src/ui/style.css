@@ -119,3 +119,12 @@ body.layout-mirrored .pad-btn.msl-btn { left: 104px; }
 @media (pointer: fine) { #settings-form .touch-only { display: none; } }
 /* With the buttons on the left, the corner readout moves right so LOCK does not cover it. */
 body.layout-mirrored .hud-tl { left: auto; right: 56px; justify-items: end; text-align: right; }
+
+/* Mouse-aim point and off-screen threat arrow */
+#hud-aim { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px; border: 2px solid #ffffff; border-radius: 50%; opacity: 0.85; }
+#hud-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -10px 0 0 -10px; border-top: 10px solid transparent; border-bottom: 10px solid transparent; border-left: 22px solid #ff8a7a; }
+@media (pointer: coarse) { #settings-form .mouse-only { display: none; } }
+
+/* Helmet display declutter (FR-03) */
+body.hud-combat .hud-top, body.hud-combat #hud-aoa, body.hud-combat #hud-assist { display: none; }
+body.hud-minimal .hud-top, body.hud-minimal .hud-tl, body.hud-minimal #hud-thr, body.hud-minimal .fpm, body.hud-minimal #hud-padlock { display: none; }

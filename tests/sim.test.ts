@@ -1,5 +1,5 @@
 import { F47_GAME, J50_GAME, makeState, step } from '../src/flight/model';
-import { Bot, BOT_ROOKIE, chooseMode } from '../src/sim/bot';
+import { Bot, BOT_ROOKIE, BOT_SKILLS, chooseMode, steerNose } from '../src/sim/bot';
 import { createDuel, DUEL_STARTS, fireGun, pilotContext, runDuel, stepDuel, straightFlier } from '../src/sim/duel';
 import { hasLock, makeFighter, type Pilot } from '../src/sim/fighter';
 import { launchMissile, MISSILE, seekerSees, stepMissile } from '../src/sim/missile';
@@ -224,5 +224,70 @@ describe('duel loop', () => {
     const cruise = { input: { pitch: 0, roll: 0, throttle: 0.6, assist: 'assisted' as const }, fire: false };
     while (!d.result && d.t < 10) stepDuel(d, dive, cruise, 1 / 60);
     expect(d.result).toMatchObject({ winner: 'b', reason: 'crash' });
+  });
+});
+
+describe('mouse-aim instructor', () => {
+  const fly = (aim: { x: number; y: number; z: number }, seconds: number) => {
+    let s = makeState({ speed: 250 });
+    for (let i = 0; i < seconds * 120; i++) {
+      const st = steerNose(s, F47_GAME, aim, 0, 'assisted');
+      s = step(s, { ...st, throttle: 0.8, assist: 'assisted' }, 1 / 120);
+    }
+    return s;
+  };
+
+  it('holds course when the aim is straight ahead', () => {
+    const s = fly({ x: 0, y: 0, z: -1 }, 5);
+    expect(Math.abs(s.y - 3000)).toBeLessThan(30);
+    expect(Math.abs(s.fx)).toBeLessThan(0.05);
+  });
+
+  it('turns the jet to a point 90 degrees to the right within a few seconds, without losing much height', () => {
+    const s = fly({ x: 1, y: 0, z: 0 }, 8);
+    expect(s.fx).toBeGreaterThan(0.95); // now flying east
+    expect(Math.abs(s.y - 3000)).toBeLessThan(400);
+  });
+
+  it('climbs toward a point above the nose', () => {
+    const s = fly({ x: 0, y: 0.5, z: -0.87 }, 4);
+    expect(s.fy).toBeGreaterThan(0.35);
+  });
+});
+
+describe('duel difficulty', () => {
+  const fight = (seed: number, a: typeof BOT_SKILLS.ace, b: typeof BOT_SKILLS.ace) => {
+    const st = DUEL_STARTS.headOn();
+    return runDuel({ seed, maxTime: 150, a: { state: st.a, airframe: F47_GAME, pilot: new Bot(seed * 7, a) }, b: { state: st.b, airframe: F47_GAME, pilot: new Bot(seed * 13, b) } });
+  };
+
+  it('a trainee bot never fires missiles', () => {
+    for (const seed of [1, 2, 3, 4]) expect(fight(seed, BOT_SKILLS.trainee, BOT_SKILLS.trainee).a.missiles).toBe(MISSILE.perJet);
+  });
+
+  it('harder levels beat easier ones', () => {
+    let aceWins = 0;
+    let traineeWins = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const r = fight(seed, BOT_SKILLS.ace, BOT_SKILLS.trainee);
+      if (r.winner === 'a') aceWins++;
+      if (r.winner === 'b') traineeWins++;
+    }
+    // Draws (timeouts) happen; what matters is the ordering.
+    expect(aceWins).toBeGreaterThanOrEqual(5);
+    expect(traineeWins).toBeLessThanOrEqual(1);
+  });
+
+  it('the trainee turns gently, so it is easier to stay behind', () => {
+    const st = DUEL_STARTS.offsetBehind();
+    let maxG = 0;
+    const d = createDuel(1, makeFighter(st.b, F47_GAME), makeFighter(st.a, F47_GAME)); // bot (a) is ahead, being chased
+    const bot = new Bot(1, BOT_SKILLS.trainee);
+    const chaser = straightFlier(0.9);
+    while (d.t < 30 && !d.result) {
+      stepDuel(d, bot.decide(d.a, d.b, 1 / 60, pilotContext(d, 'a')), chaser.decide(d.b, d.a, 1 / 60), 1 / 60);
+      if (bot.memory.mode !== 'recover') maxG = Math.max(maxG, d.a.state.gLoad);
+    }
+    expect(maxG).toBeLessThan(6);
   });
 });

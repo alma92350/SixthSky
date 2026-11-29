@@ -5,7 +5,7 @@ import { APP_VERSION } from './core/version';
 import { anglesToward, centeredHead, directionInBody, lookDirection, updateHead } from './flight/head';
 import { isConscious, visionOf } from './flight/pilot';
 import { F47_GAME, initialState, J50_GAME, makeState, pathAttitude, step, type FlightState } from './flight/model';
-import { Bot } from './sim/bot';
+import { Bot, BOT_SKILLS, steerNose } from './sim/bot';
 import { createDuel, pilotContext, stepDuel, type Duel } from './sim/duel';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
@@ -34,6 +34,13 @@ const padlockBtn = $('padlock');
 const audio = new CockpitAudio();
 const gyro = new GyroInput();
 let paused = false;
+// Mouse aim (PC instructor mode): a world-fixed aim point, as azimuth/elevation, that the jet flies toward.
+let aimAz = 0;
+let aimEl = 0;
+let lastAimDir: { x: number; y: number; z: number } | null = null;
+const aimDirOf = () => ({ x: Math.sin(aimAz) * Math.cos(aimEl), y: Math.sin(aimEl), z: -Math.cos(aimAz) * Math.cos(aimEl) });
+const HUD_MODES = ['full', 'combat', 'minimal'] as const;
+const DIFFICULTY_LABEL = { trainee: 'Trainee', rookie: 'Rookie', veteran: 'Veteran', ace: 'Ace' } as const;
 let shakeTime = 0;
 const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('throttle'), $('look'), $('padlock'), $('fire'), $('missile'));
 
@@ -72,6 +79,9 @@ function applySettings(): void {
   gyro.enabled = save.settings.gyro;
   if (gyro.enabled) gyro.listen();
   document.body.classList.toggle('layout-mirrored', save.settings.touchLayout === 'mirrored');
+  controls.mouseAim = save.settings.mouseAim;
+  document.body.classList.toggle('hud-combat', save.settings.hudMode === 'combat');
+  document.body.classList.toggle('hud-minimal', save.settings.hudMode === 'minimal');
   world.setQuality(save.settings.quality);
   resize();
 }
@@ -138,13 +148,16 @@ function startFlight(): void {
   audio.start(); // always from a click or key press, as browsers require
   const seed = save.stats.flights + 1; // a different (but reproducible) fight each time
   duel = newDuel(seed);
-  ai = new Bot(seed);
+  ai = new Bot(seed, BOT_SKILLS[save.settings.difficulty]);
   resultShownIn = -1;
   $('result').hidden = true;
   world.setBogeyVisible(true);
   head = centeredHead();
   controls.resetView();
   gyro.recenter(); // the grip at the start is "stick centred"
+  aimAz = pathAttitude(duel.a.state).heading;
+  aimEl = 0;
+  lastAimDir = null;
   setPaused(false);
   flightSeconds = 0;
   flying = true;
@@ -161,6 +174,7 @@ function isTouch(): boolean {
 
 function renderMenu(): void {
   $('pilot').textContent = `${save.pilot.callsign} · level ${save.pilot.level} · ${save.stats.flights} flights · duels ${save.stats.duelsWon}–${save.stats.duelsLost}`;
+  $('fly').textContent = `Duel · ${DIFFICULTY_LABEL[save.settings.difficulty]}`;
   $('version').textContent = `v${APP_VERSION}`;
   $('install').hidden = isStandalone() || !canPromptInstall();
   $('install-ios').hidden = isStandalone() || !isIOS();
@@ -208,6 +222,16 @@ function frame(now: number): void {
       resize();
     }
     const input = controls.update(dt, gyro.read());
+    // Mouse aim: the mouse moves a world-fixed aim point and the jet flies its nose there (keys override).
+    const move = controls.takeAim();
+    if (save.settings.mouseAim) {
+      aimAz += move.yaw;
+      aimEl = Math.max(-1.45, Math.min(1.45, aimEl + move.pitch));
+      const aimDir = aimDirOf();
+      const losRate = lastAimDir ? Math.acos(Math.min(1, aimDir.x * lastAimDir.x + aimDir.y * lastAimDir.y + aimDir.z * lastAimDir.z)) / Math.max(dt, 1e-3) : 0;
+      lastAimDir = aimDir;
+      if (!controls.manualActive) Object.assign(input, steerNose(duel.a.state, duel.a.airframe, aimDir, losRate, input.assist ?? 'assisted'));
+    }
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
     const player: Command = { input, fire: controls.gun, fireMissile: controls.takeMissile(), cue };
@@ -282,6 +306,8 @@ function frame(now: number): void {
       scoredHit,
       tookHit,
       vision: visionOf(duel.a.body),
+      aim: save.settings.mouseAim && flying ? world.dirOnScreen(aimDirOf(), w, h) : null,
+      threatArrow: flying && duel.b.health > 0 ? world.edgeArrow(world.bogeyDirection(bogeyDir), w, h) : null,
     },
     dt,
   );
@@ -329,6 +355,7 @@ async function onSettingChange(el: HTMLInputElement | HTMLSelectElement): Promis
   else s[key] = el.value;
   applySettings();
   persist();
+  renderMenu();
 }
 
 // Wiring
@@ -354,6 +381,12 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     if (!$('settings').hidden) $('settings').hidden = true;
     else if (flying) setPaused(!paused);
+  }
+  if (e.code === 'KeyH') {
+    // Helmet display declutter, one press (FR-03): full -> combat -> minimal.
+    save.settings.hudMode = HUD_MODES[(HUD_MODES.indexOf(save.settings.hudMode) + 1) % HUD_MODES.length] ?? 'full';
+    applySettings();
+    persist();
   }
   if (e.code === 'KeyM') {
     save.settings.sound = !save.settings.sound;

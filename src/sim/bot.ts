@@ -31,10 +31,19 @@ export interface BotSkill {
   fireCone: number; // rad: fires when the gun error is below this
   pullGain: number; // stick per rad of remaining angle
   assist: AssistLevel;
+  missiles?: boolean; // may launch missiles (default true)
+  maxPull?: number; // stick cap outside pull-outs: lower = gentler turns, easier to stay behind (default 1)
 }
 
 export const BOT_VETERAN: BotSkill = { reaction: 0.35, aimNoise: 0.003, fireCone: 0.03, pullGain: 3, assist: 'standard' };
-export const BOT_ROOKIE: BotSkill = { reaction: 0.8, aimNoise: 0.012, fireCone: 0.05, pullGain: 2, assist: 'assisted' };
+export const BOT_ROOKIE: BotSkill = { reaction: 0.8, aimNoise: 0.012, fireCone: 0.05, pullGain: 2, assist: 'assisted', maxPull: 0.8 };
+/** For learning: gun only, gentle turns, slow to react, poor aim. */
+export const BOT_TRAINEE: BotSkill = { reaction: 1.4, aimNoise: 0.045, fireCone: 0.06, pullGain: 1.5, assist: 'assisted', missiles: false, maxPull: 0.5 };
+export const BOT_ACE: BotSkill = { reaction: 0.2, aimNoise: 0.0015, fireCone: 0.025, pullGain: 3.5, assist: 'standard' };
+
+export type Difficulty = 'trainee' | 'rookie' | 'veteran' | 'ace';
+/** Duel difficulty only changes how well the AI flies and shoots, never the jets or the physics. */
+export const BOT_SKILLS: Record<Difficulty, BotSkill> = { trainee: BOT_TRAINEE, rookie: BOT_ROOKIE, veteran: BOT_VETERAN, ace: BOT_ACE };
 
 export interface BotMemory {
   mode: BotMode;
@@ -91,6 +100,7 @@ export class Bot implements Pilot {
     const input = steer(s, self.airframe, noisy, losRate, this.skill, steerMode);
     // Manage G like a pilot: ease off before the tunnel closes (a blacked-out pilot is a free kill).
     // Pulling out above the sea is the exception: it pulls right up to the edge of blackout.
+    if (m.mode !== 'recover') input.pitch = Math.min(input.pitch, this.skill.maxPull ?? 1);
     const edge = m.mode === 'recover' ? 0.93 : 0.8;
     if (self.body.strain > edge) input.pitch = Math.min(input.pitch, 0.3);
     else if (self.body.strain > edge - 0.2 && m.mode !== 'recover') input.pitch = Math.min(input.pitch, 0.55);
@@ -106,7 +116,7 @@ export class Bot implements Pilot {
     // One missile at a time, from a sensible range, while attacking, and only from behind his wing line:
     // until flares exist (FR-09) a head-on shot would leave a player no way out.
     const behindHim = dotRel(velocityOf(e), sub(positionOf(s), positionOf(e))) < 0;
-    const fireMissile = (m.mode === 'lead' || m.mode === 'pursue') && behindHim && hasLock(self) && self.missiles > 0 && ctx.ownMissilesInFlight === 0 && sol.range > 900 && sol.range < 3600;
+    const fireMissile = (this.skill.missiles ?? true) && (m.mode === 'lead' || m.mode === 'pursue') && behindHim && hasLock(self) && self.missiles > 0 && ctx.ownMissilesInFlight === 0 && sol.range > 900 && sol.range < 3600;
     m.rngState = this.rng.state;
     return { input, fire, fireMissile };
   }
@@ -200,6 +210,16 @@ function aimPoint(mode: BotMode, s: FlightState, e: FlightState, incoming: Pilot
     default:
       return him; // pursue and defend both turn toward him
   }
+}
+
+/**
+ * Mouse-aim "instructor" for players (PRD, PC controls): stick that flies the nose toward a world
+ * direction, with the same steering the bot uses. `losRate` is how fast the aim direction moves (rad/s).
+ */
+export function steerNose(s: FlightState, af: Airframe, aimWorld: V3, losRate: number, assist: AssistLevel): { pitch: number; roll: number } {
+  const local = toBody(s, unit(aimWorld));
+  const input = steer(s, af, local, losRate, { reaction: 0, aimNoise: 0, fireCone: 0, pullGain: 3, assist }, 'pursue');
+  return { pitch: input.pitch, roll: input.roll };
 }
 
 /** Stick and throttle that bring the nose onto `dir` (unit vector in airframe axes). */

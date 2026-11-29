@@ -19,6 +19,8 @@
       <div id="hud-fpm" class="fpm"></div>
       <div class="hud-tl"><span id="hud-assist">ASSIST</span><span id="hud-aoa">α 0°</span><span id="hud-hp">HP 100</span><span id="hud-weapons">GUN 500 · MSL 2</span></div>
       <div id="hud-pipper" class="pipper" hidden></div>
+      <div id="hud-aim" hidden></div>
+      <div id="hud-arrow" hidden></div>
       <div id="hud-mwarn" hidden>MISSILE</div>
       <div id="hud-warn" hidden>STALL</div>
       <div id="hud-padlock" hidden>PADLOCK</div>
@@ -53,6 +55,14 @@
     <section id="settings" class="panel" hidden aria-label="Settings">
       <h2>SETTINGS</h2>
       <form id="settings-form">
+        <label>Duel difficulty (how well the AI J-50 flies and shoots)
+          <select name="difficulty">
+            <option value="trainee">Trainee: gun only, gentle turns, slow to react (for learning)</option>
+            <option value="rookie">Rookie</option>
+            <option value="veteran">Veteran</option>
+            <option value="ace">Ace</option>
+          </select>
+        </label>
         <label>Flight assist
           <select name="assist">
             <option value="assisted">Assisted: auto-trim, cannot stall</option>
@@ -71,6 +81,14 @@
         </label>
         <label class="check"><input name="reducedMotion" type="checkbox" /> Reduced motion (no head shake, softer vision effects)</label>
         <label class="check"><input name="sound" type="checkbox" /> Sound</label>
+        <label>Helmet display
+          <select name="hudMode">
+            <option value="full">Full</option>
+            <option value="combat">Combat (no heading, angle of attack or mode)</option>
+            <option value="minimal">Minimal (speed, altitude, G, target, warnings)</option>
+          </select>
+        </label>
+        <label class="check mouse-only"><input name="mouseAim" type="checkbox" /> Mouse aim: the jet follows the mouse (left click gun, right click missile, hold Alt to look around)</label>
         <fieldset class="touch-only">
           <legend>Touch</legend>
           <label class="check"><input name="gyro" type="checkbox" /> Tilt the phone to fly (gyro)</label>
@@ -110,7 +128,7 @@
       <p id="install-ios" class="hint" hidden>To install on iPhone or iPad: tap Share, then "Add to Home Screen".</p>
       <p id="save-warning" class="hint" hidden>The saved progress in this browser comes from a newer version of the game, so it is protected and new progress is not saved. Update the game, or import a save to replace it.</p>
       <p id="reminder" class="hint" hidden>Your progress lives in this browser. Export it now and then to keep a copy.</p>
-      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · hold F gun · R missile (after the lock tone: box turns red) · hold Space padlock · drag the mouse to look around (the missile seeker follows your head) · 1 / 2 / 3 assist level · M sound on/off · Esc pause. Over 5 G your vision greys and narrows; hold too much G for too long and you black out. Phone: left thumb stick (or tilt, in Settings), right throttle, FIRE, MSL and LOCK buttons, drag to look.</p>
+      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · hold F gun · R missile (after the lock tone: box turns red) · hold Space padlock · drag the mouse to look around (the missile seeker follows your head) · 1 / 2 / 3 assist level · H helmet display (full / combat / minimal) · M sound on/off · Esc pause. Mouse aim can be turned on in Settings. Over 5 G your vision greys and narrows; hold too much G for too long and you black out. Phone: left thumb stick (or tilt, in Settings), right throttle, FIRE, MSL and LOCK buttons, drag to look.</p>
       <p id="version" class="hint"></p>
     </main>
     <script type="module" src="./src/main.ts"></script>

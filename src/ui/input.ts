@@ -8,6 +8,7 @@ import type { FlightInput } from '../flight/model';
  * drag with the mouse or a finger (or the right stick) to look around.
  */
 const LOOK_RAD_PER_PX = 0.005;
+const AIM_RAD_PER_PX = 0.0025; // mouse-aim: how far the aim point moves per pixel
 const LOOK_STICK_RATE = 2.5; // rad/s at full right-stick deflection
 
 export class Controls {
@@ -26,6 +27,11 @@ export class Controls {
   private padGun = false;
   private missileQueued = false;
   private padMissileWas = false;
+  /** Mouse-aim mode (PC): mouse movement moves an aim point instead of the head; Alt held = free look. */
+  mouseAim = false;
+  private aimMove = { yaw: 0, pitch: 0 };
+  private mouseGun = false;
+  private padFlying = false;
 
   constructor(
     private readonly stickEl: HTMLElement,
@@ -63,8 +69,23 @@ export class Controls {
     stickEl.addEventListener('pointercancel', release);
     throttleEl.addEventListener('input', () => (this.state.throttle = Number(throttleEl.value) / 100));
 
+    // Mouse aim: moving the mouse moves the aim point; left button = gun, right button = missile.
+    // A click captures the pointer (pointer lock) so the mouse can turn without hitting the screen edge.
+    window.addEventListener('pointermove', (e) => {
+      if (!this.mouseAim || e.pointerType !== 'mouse' || e.altKey) return;
+      this.aimMove.yaw += e.movementX * AIM_RAD_PER_PX;
+      this.aimMove.pitch -= e.movementY * AIM_RAD_PER_PX;
+    });
+    lookEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
     // Free look: drag anywhere that is not a control (mouse drag, or a finger on the free part of the screen).
     lookEl.addEventListener('pointerdown', (e) => {
+      if (this.mouseAim && e.pointerType === 'mouse' && !e.altKey) {
+        if (e.button === 0) this.mouseGun = true;
+        if (e.button === 2) this.missileQueued = true;
+        if (document.pointerLockElement !== lookEl) lookEl.requestPointerLock?.()?.catch?.(() => {});
+        return;
+      }
       if (this.lookPointer.id !== -1) return;
       this.lookPointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
       lookEl.setPointerCapture(e.pointerId);
@@ -77,6 +98,7 @@ export class Controls {
       this.lookPointer.y = e.clientY;
     });
     const endLook = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button === 0) this.mouseGun = false;
       if (e.pointerId === this.lookPointer.id) this.lookPointer = { id: -1, x: 0, y: 0 };
     };
     lookEl.addEventListener('pointerup', endLook);
@@ -103,7 +125,7 @@ export class Controls {
 
   /** True while the gun trigger is held. */
   get gun(): boolean {
-    return this.keys.has('KeyF') || this.gunTouch || this.padGun;
+    return this.keys.has('KeyF') || this.gunTouch || this.padGun || this.mouseGun;
   }
 
   /** True once per missile press (keyboard, button or gamepad); resets when read. */
@@ -123,6 +145,20 @@ export class Controls {
     return this.lookPointer.id !== -1 || this.stickLooking;
   }
 
+  /** Mouse-aim movement accumulated since the last call (rad); resets the accumulator. */
+  takeAim(): { yaw: number; pitch: number } {
+    const out = this.aimMove;
+    this.aimMove = { yaw: 0, pitch: 0 };
+    return out;
+  }
+
+  /** True while the player flies by hand (keys, thumb stick or gamepad), which overrides mouse aim. */
+  get manualActive(): boolean {
+    const k = this.keys;
+    const keyFlying = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some((c) => k.has(c));
+    return keyFlying || this.stick.active || this.padFlying;
+  }
+
   /** Free-look movement accumulated since the last call (rad); resets the accumulator. */
   takeLook(): { yaw: number; pitch: number } {
     const out = this.look;
@@ -135,6 +171,8 @@ export class Controls {
     this.padlockLatched = false;
     this.missileQueued = false;
     this.gunTouch = false;
+    this.mouseGun = false;
+    this.aimMove = { yaw: 0, pitch: 0 };
     this.look = { yaw: 0, pitch: 0 };
     this.lookPointer = { id: -1, x: 0, y: 0 };
   }
@@ -157,6 +195,7 @@ export class Controls {
 
     const pad = navigator.getGamepads?.().find((g) => g && g.connected);
     if (!pad) {
+      this.padFlying = false;
       this.stickLooking = false;
       this.padLocked = false;
       this.padGun = false;
@@ -165,6 +204,7 @@ export class Controls {
       const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
       const ax = dz(pad.axes[0] ?? 0);
       const ay = dz(pad.axes[1] ?? 0);
+      this.padFlying = ax !== 0 || ay !== 0;
       if (ax || ay) {
         roll = ax;
         pitch = ay;
