@@ -3,7 +3,7 @@ import type { HeadState } from '../flight/head';
 import { bodyBasis, type FlightState } from '../flight/model';
 
 /**
- * Sea, islands, clouds, one orbiting bogey, and the cockpit.
+ * Sea, islands, clouds, the bogey (flown by the AI), and the cockpit.
  * Scene graph: `airframe` (follows the jet) > cockpit meshes + `head` (the pilot's neck) > camera.
  * The cockpit belongs to the airframe, so turning the head sweeps the canopy frame across the view.
  */
@@ -13,7 +13,6 @@ export class World {
   readonly camera = new THREE.PerspectiveCamera(72, 1, 0.05, 60000);
   private readonly sea: THREE.Mesh;
   private readonly bogey: THREE.Group;
-  private bogeyAngle = 0;
   readonly bogeyPos = new THREE.Vector3();
   /** Follows the jet: position at the pilot's eye, orientation of the airframe. */
   readonly airframe = new THREE.Group();
@@ -61,8 +60,8 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Moves the airframe (and so the eye) to the flight state, and the bogey along its orbit. */
-  update(s: FlightState, dt: number): void {
+  /** Moves the airframe (and so the eye) to the flight state. */
+  update(s: FlightState): void {
     this.airframe.position.set(s.x, s.y + 1.2, s.z);
     this.eye.copy(this.airframe.position);
     // Airframe axes: x right, y up, z backward (the camera looks down -z).
@@ -72,12 +71,15 @@ export class World {
     this.pathDir.set(s.fx, s.fy, s.fz);
     // The sea follows the player so it never ends.
     this.sea.position.set(Math.round(s.x / 1000) * 1000, 0, Math.round(s.z / 1000) * 1000);
+  }
 
-    this.bogeyAngle += dt * 0.06;
-    const r = 6000;
-    this.bogeyPos.set(Math.cos(this.bogeyAngle) * r, 3200, Math.sin(this.bogeyAngle) * r - 8000);
+  /** Places the bogey (flown by the AI) at its flight state. */
+  setBogey(s: FlightState): void {
+    this.bogeyPos.set(s.x, s.y, s.z);
     this.bogey.position.copy(this.bogeyPos);
-    this.bogey.rotation.set(0, -this.bogeyAngle, -0.5, 'YXZ');
+    const b = bodyBasis(s);
+    this.basis.makeBasis(this.tmpA.set(b.right.x, b.right.y, b.right.z), this.tmpB.set(b.up.x, b.up.y, b.up.z), this.tmpC.set(-b.forward.x, -b.forward.y, -b.forward.z));
+    this.bogey.quaternion.setFromRotationMatrix(this.basis);
   }
 
   /** Turns the head relative to the airframe, then refreshes matrices so HUD projections use this frame's view. */
@@ -161,7 +163,9 @@ export class World {
     shape.lineTo(-7, 5);
     shape.closePath();
     const wing = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.8, bevelEnabled: false }), mat);
-    wing.rotation.x = -Math.PI / 2;
+    // +90 degrees puts the shape's apex (y = -9) at -z, the jet's nose (the camera convention: forward is -z).
+    wing.rotation.x = Math.PI / 2;
+    wing.position.y = 0.8; // extrusion now goes downward; lift it back under the body
     g.add(wing);
     const body = new THREE.Mesh(new THREE.ConeGeometry(1.2, 14, 6), mat);
     body.rotation.x = -Math.PI / 2;

@@ -1,12 +1,13 @@
 # Handoff: Sixth Sky development
 
-Last updated: 2026-11-28, after padlock view and head/airframe split (on top of flight model v2 and the save/service-worker fixes, PRs #1 and #2).
+Last updated: 2026-11-29, after the AI opponent (on branch `claude/fervent-hamilton-dlsm56`), on top of PR #3 (`60934f8`, padlock view), flight model v2 (PR #2) and the save/service-worker fixes (PR #1). `main` deploys to GitHub Pages on every push.
 Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement IDs FR-xx).
 
 ## 1. Where the project stands
 
 - **Stage 1a (Foundations) is done.** Build, tests, deploy, auto-update, offline/install, versioned saves with export/import, and a first flyable cockpit scene all work.
-- **Stage 1b has started.** Done: flight model v2 (full attitude, loops, angle of attack, stall, three assist levels, thrust vectoring, flight-path marker) and the padlock view with a head separate from the airframe, plus free look (FR-02). Remaining 1b work is the backlog below.
+- **Stage 1b has started.** Done: flight model v2 (full attitude, loops, angle of attack, stall, three assist levels, thrust vectoring, flight-path marker) the padlock view with a head separate from the airframe, plus free look (FR-02), and a deterministic AI opponent with a minimal gun model (`src/sim/`). In the game, the bogey is now an AI-flown J-50 that hunts the player (weapons held until the player has a gun). Remaining 1b work is the backlog below.
+- **Next up: guns, a short-range missile and the Duel loop (backlog item 5).** `src/sim/gun.ts` already has the gun hit model and `src/sim/duel.ts` the fight loop; the player needs a trigger, a pipper and a result screen, and the bot's `fire` flag must be honoured.
 - **Stage 1b (Flight prototype), Mar–Jun 2027 in the PRD.** Its gate: a Duel against one AI jet runs at 60 fps in Safari on an iPhone 13 and Chrome on a mid-range Android, and a touch-control playtest scores 4 of 5.
 - The game is **browser-only with no backend**, deployed from this repo to GitHub Pages: https://alma92350.github.io/SixthSky/
 - **Owner action pending:** GitHub Pages must be enabled once (Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`). The deploy workflow already pushes `gh-pages` successfully; if the URL returns 404, this setting is why.
@@ -33,7 +34,12 @@ npm i --no-save playwright && CHROME_PATH=/usr/bin/google-chrome node e2e/smoke.
 | `src/main.ts` | Glue: menu, flight loop (fixed 120 Hz physics step), save/export/import wiring, install button, update watcher, service worker registration | Will need splitting into `src/game/` (session, modes) as features grow |
 | `src/flight/model.ts` | Pure point-mass with full attitude: state holds the flight-path vector `f` and lift vector `u` (not Euler angles), plus angle of attack `alpha`, stall flag, G. Stick commands load factor; roll spins `u` about `f`; nose is `alpha` off the path (`bodyBasis`). Assist levels: assisted (auto-trim + AoA limiter), standard (AoA limiter), manual (stalls). `F47_GAME` and `J50_GAME` (thrust vectoring) are gameplay constants | `makeState`, `attitude`, `pathAttitude` convert to/from angles. No sideslip, spin or terrain collision yet |
 | `src/flight/head.ts` | Pure head model: yaw/pitch relative to the airframe, neck limits (`PILOT_NECK`), `updateHead` (padlock chase with a swing-rate limit, free look, spring back to centre), `anglesToward`, `directionInBody`, `lookDirection` | Head never feeds back into the flight state (tested). Padlock reports when the target is beyond the neck's reach |
-| `src/render/world.ts` | three.js `WebGLRenderer`; scene graph is `airframe` (follows the jet; cockpit meshes live here) > `head` (turned by `setHead`) > camera; `pathOnScreen` gives the flight-path marker, `bogeyDirection` feeds padlock; sea that follows the player, seeded islands and clouds, cockpit meshes parented to the camera, one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
+| `src/sim/rng.ts` | Seeded RNG (mulberry32); state is one integer, so it snapshots | Never use `Math.random` in the simulation |
+| `src/sim/gun.ts` | Minimal gun: `gunSolution` (range, lead direction from relative velocity, aim error), `hitChance` | Gameplay numbers in `GUN`; full weapon set is FR-08 |
+| `src/sim/fighter.ts` | `Fighter` (flight state + health, ammo), `Pilot` interface (`decide(self, enemy, dt)` → stick, throttle, fire) | The bot, scripted test pilots and later remote players all implement `Pilot` |
+| `src/sim/bot.ts` | AI pilot: modes recover / defend (break) / pursue / lag / lead, chosen every `reaction` s from the geometry; steering = roll into the lift plane + G feed-forward + correction; closure-rate throttle; fires inside a cone. `BOT_VETERAN`, `BOT_ROOKIE` skills | Same inputs as a player. All state in `memory`, randomness from its own seeded `Rng` |
+| `src/sim/duel.ts` | Headless 1v1 guns fight (`runDuel`), `fireGun`, `straightFlier` test pilot, `DUEL_STARTS` | Both sides decide from the same snapshot, then both move. Basis for bot-vs-bot balance runs |
+| `src/render/world.ts` | three.js `WebGLRenderer`; `setBogey` places the AI jet from its flight state; scene graph is `airframe` (follows the jet; cockpit meshes live here) > `head` (turned by `setHead`) > camera; `pathOnScreen` gives the flight-path marker, `bogeyDirection` feeds padlock; sea that follows the player, seeded islands and clouds, cockpit meshes parented to the camera, one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
 | `src/ui/hud.ts` | DOM HUD over the canvas: speed (kt), altitude (ft), heading, G, throttle, angle of attack, assist level, STALL warning, PADLOCK label, moving flight-path marker, bogey box with range (nm), G vignette via CSS variables | Units are hard-coded imperial for now |
 | `src/ui/input.ts` | `Controls`: keyboard, Gamepad API, touch stick (left 45% of the screen) and throttle slider; response curve and sensitivity. View: hold Space / tap the LOCK button / hold R3 = padlock; drag the mouse or a finger on the free screen area (`#look`) or use the right stick to look around | Drag down = pull, like a real stick |
 | `src/ui/install.ts` | `beforeinstallprompt` capture, standalone and iOS detection | |
@@ -62,12 +68,13 @@ Each item lists its PRD requirement and a done-when check.
 1. ~~Padlock view (FR-02)~~ **Done.** Hold Space / LOCK button / R3; the head swings to the bogey and stops at the neck limits.
 2. ~~Separate head from airframe~~ **Done.** Free look by mouse drag, touch drag or right stick, with spring-back to centre.
 3. ~~Flight model v2~~ **Done.** Remaining from it: sideslip/rudder, spins in manual mode, a sustained-G energy tuning pass with real playtests, mouse-aim instructor mode.
-4. **AI opponent for the Duel.** A deterministic bot (seeded RNG) that uses the same flight model and inputs: pursuit, lead/lag, defensive break. Put it in `src/sim/`. Done when: a bot-vs-bot run in a test is reproducible and the bot can win a guns-only duel against a scripted straight flier.
+4. ~~AI opponent for the Duel~~ **Done.** Bot-vs-bot runs replay exactly from their seeds, and the bot wins guns duels against a straight flier from every tested seed. Later: smarter energy tactics (vertical moves, extending), skill levels exposed in a menu, missile defence once missiles exist.
 5. **Guns and a short-range missile (FR-08, minimal).** Gun with lead-computing pipper, one IR missile with a simple seeker and envelope; hits and kills; Duel mode loop (fight → result → menu). Done when: a Duel can be won or lost on phone and desktop.
 6. **G effects v2 (FR-04).** Grey-out → tunnel → blackout driven by sustained G with recovery time, breathing audio (Web Audio), reduced-motion setting already in the save.
 7. **Touch polish.** Gyro aiming option (DeviceOrientation; iOS needs a permission tap), larger hit areas, one-handed layout. Then run the touch playtest for the gate.
 8. **Performance pass.** Measure on real phones; add graphics tiers (`settings.quality` already exists in the save); port `e2e/perf-probe.mjs` from DataCenterMania.
 9. **Settings screen.** Invert pitch, sensitivity, assist level, quality, reduced motion: the fields already exist in `SaveData.settings` but there is no UI yet.
+10. **PRD stage 1b items missing from this list:** mouse-aim instructor mode for PC (the jet follows the cursor), HUD declutter modes (Full / Combat / Minimal) and extra HUD layers, head lean and push-down under G, an off-screen arrow toward the padlocked threat, and target selection once there are several bogeys. Add them to the plan or cut them from the PRD (ask the owner).
 
 ## 6. Known issues and gaps
 
@@ -75,19 +82,35 @@ Each item lists its PRD requirement and a done-when check.
 - **Bundle size:** about 514 kB (134 kB gzipped), mostly three.js. The size warning is raised to 1,500 kB in `vite.config.ts`; revisit with code splitting when content grows.
 - **Renderer:** `WebGLRenderer` for now. The PRD targets the three.js WebGPU renderer with WebGL2 fallback; switch once visuals need it and test on iOS 26 Safari.
 - **Padlock limits:** the neck reaches about 126° to each side and cannot look straight behind, so a threat at your six shows "TARGET OUT OF VIEW"; there is no off-screen arrow yet. Only one bogey exists, so there is no target selection ("nearest threat" once there are several). Free look springs back at once on release. No head lean under G yet (PRD).
-- **Bogey:** scenery only (fixed orbit), shown with a HUD box; no AI, no weapons, no collision.
+- **Bogey:** an AI-flown J-50 that spawns 7 km ahead, head-on, and hunts the player; it respawns ahead if it crashes. Its gun is held (`cmd.fire` ignored in `main.ts`) until the player can shoot back. No collision between jets. After a head-on pass it typically gets a guns solution on a straight-flying player in 50–65 s (headless check).
+- **Bot fights:** bot-vs-bot runs from the head-on start end decisively in about 6 of 10 seeds within 120 s; the rest time out in turning fights. Lowest altitude seen across 30 three-minute fights: about 500 m (recovery mode keeps them out of the sea).
 - **Flight model:** no sideslip, spin or terrain collision (only sea level). Crash = altitude ≤ 0. Stall in manual mode is a "mush" (lift collapses, nose pushed back down) rather than a violent departure; tune by playtest. Assist level is switched with keys 1/2/3 until the settings screen exists (default Assisted, stored in the save, no format change).
 - **Desktop mouse:** no mouse flying yet (keyboard and gamepad only).
 - **HUD text:** English only; the PRD wants English + French at the public beta (DataCenterMania has an i18n module to copy).
 - **Save storage:** localStorage for now. Move replays and large data to IndexedDB when they arrive (PRD: Progress and saves).
 - **Save protection:** a save from a newer build is never overwritten (writes refused, menu warning); a corrupt save is backed up to `sixthsky.save.backup`. A future `/beta/` deploy shares the same origin and key, so consider a separate key for it.
 - **Service worker:** only OK responses are cached; hashed `assets/` are cache-first, everything else network-first. Old hashed assets are never pruned from `sixthsky-v1`.
+- **Open items from the code review (not fixed yet):**
+  - `SaveStore`/`normalize` copies fields without type or enum checks, so a hand-edited import with `assist: "foo"` or `level: "x"` loads as-is. Validate on import.
+  - Backgrounding the tab (notification shade, app switch) ends the flight and banks XP (`main.ts`, `visibilitychange`); pause and resume instead.
+  - XP keeps accruing while the "crashed" overlay is up.
+  - Scenery is about 400 separate meshes (islands, clouds with their own geometry, transparent overdraw): merge or instance them before the iPhone 13 60 fps gate.
+  - `user-scalable=no` in `index.html` is an accessibility problem.
+  - Tests cover the flight model, head and saves but not `input.ts`, the HUD or the service worker.
 - **Export reminder:** after 3 flights and 14 days without an export; QR-code transfer (FR-24) is not built yet.
 
 ## 7. Open decisions (ask the owner, do not decide alone)
 
 From the PRD's Open questions: cosmetic packs via signed unlock codes vs everything free; manual codes/QR only vs an optional third-party signaling service for internet invites; Russian jet name; order of future factions; publishing on itch.io and app-store wrappers.
 
-## 8. How to hand off again
+## 8. Working notes (how this was run)
+
+- **PRs get no CI.** `deploy.yml` only runs on pushes to `main`, so tests run after merging. Add a `pull_request` trigger that runs `npm test` and `npm run build` (without the publish step) so PRs are checked first.
+- **Branch workflow in the cloud sessions:** work on `claude/fervent-hamilton-dlsm56`; PRs are squash-merged, so the next session should run `git fetch && git merge origin/main` on the branch (a force-push was blocked in that environment) and push normally.
+- **Smoke test in the cloud container:** Chromium is preinstalled; run `NODE_PATH=$(npm root -g) CHROME_PATH=/opt/pw-browsers/chromium node e2e/smoke.mjs "" <screenshot-dir>` after `npm run build`. It checks the menu, HUD, padlock label, free look, save banking and page errors on desktop and phone profiles.
+- Quick numeric checks of the flight model: write a small script and run it with `npx vite-node` (it imports the TypeScript directly).
+- Nothing has been tried on a real phone yet. That is the main unknown for the stage 1b gate.
+
+## 9. How to hand off again
 
 Update this file at the end of each work session: bump the date and commit hash, move finished backlog items into "Where the project stands", and add new known issues. Keep the PRD in sync if design decisions change.

@@ -3,7 +3,9 @@ import { exportText, importText, SaveStore, shouldRemindExport, type FlightAssis
 import { requestPersistentStorage } from './core/storage';
 import { APP_VERSION } from './core/version';
 import { anglesToward, centeredHead, directionInBody, updateHead } from './flight/head';
-import { initialState, step, type FlightState } from './flight/model';
+import { F47_GAME, initialState, J50_GAME, makeState, pathAttitude, step, type FlightState } from './flight/model';
+import { Bot } from './sim/bot';
+import { makeFighter, type Fighter } from './sim/fighter';
 import { World } from './render/world';
 import { Hud, type PadlockStatus } from './ui/hud';
 import { Controls } from './ui/input';
@@ -27,6 +29,17 @@ const controls = new Controls($('stick'), $('stick-knob'), $<HTMLInputElement>('
 let flight: FlightState = initialState();
 let head = centeredHead();
 const bogeyDir = { x: 0, y: 0, z: -1 };
+
+// The bogey is an AI-flown J-50 that hunts the player. Weapons are held until the player has a gun (backlog item 5).
+const player: Fighter = makeFighter(flight, F47_GAME);
+let enemy: Fighter = makeFighter(spawnEnemy(flight), J50_GAME);
+let ai = new Bot(1);
+
+/** Puts the enemy 7 km ahead of the player, coming head-on, so the fight starts with a merge. */
+function spawnEnemy(p: FlightState): FlightState {
+  const h = pathAttitude(p).heading;
+  return makeState({ x: p.x + Math.sin(h) * 7000 + 300, y: Math.max(2000, p.y + 300), z: p.z - Math.cos(h) * 7000, heading: h + Math.PI, speed: 250 });
+}
 let flying = false;
 let flightSeconds = 0;
 let last = performance.now();
@@ -64,6 +77,9 @@ function endFlight(): void {
 
 function startFlight(): void {
   flight = initialState();
+  player.state = flight;
+  enemy = makeFighter(spawnEnemy(flight), J50_GAME);
+  ai = new Bot(save.stats.flights + 1); // a different (but reproducible) fight each flight
   head = centeredHead();
   controls.resetView();
   flightSeconds = 0;
@@ -122,12 +138,17 @@ function frame(now: number): void {
     acc += dt;
     while (acc >= STEP) {
       flight = step(flight, input, STEP);
+      player.state = flight;
+      const cmd = ai.decide(enemy, player, STEP); // cmd.fire is ignored: weapons hold for now
+      enemy.state = step(enemy.state, cmd.input, STEP, enemy.airframe);
+      if (enemy.state.crashed) enemy = makeFighter(spawnEnemy(flight), J50_GAME);
       acc -= STEP;
     }
     flightSeconds += dt;
     if (flight.crashed) $('crashed').hidden = false;
   }
-  world.update(flight, dt);
+  world.update(flight);
+  world.setBogey(enemy.state);
 
   // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
   const padlockOn = controls.padlock && flying;
