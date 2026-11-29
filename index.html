@@ -67,6 +67,17 @@
       </div>
     </section>
 
+    <section id="transfer" class="panel" hidden aria-label="Move to another device">
+      <h2>MOVE TO ANOTHER DEVICE</h2>
+      <p class="hint">On the other device, scan this with the camera: it opens the game and offers to load this progress. Nothing goes through a server.</p>
+      <img id="transfer-qr" class="qr" alt="QR code of your progress" />
+      <textarea id="transfer-code" readonly rows="3"></textarea>
+      <div class="row"><button id="transfer-copy">Copy link</button></div>
+      <p class="hint">Or paste a link or code from another device here:</p>
+      <textarea id="transfer-input" rows="3" placeholder="Link or code (contains #save=SX…)"></textarea>
+      <div class="row"><button id="transfer-load" class="primary">Load this progress</button><button id="transfer-close">Close</button></div>
+      <p id="transfer-status" class="hint" role="status"></p>
+    </section>
     <section id="academy" class="panel" hidden aria-label="Academy">
       <h2>ACADEMY</h2>
       <p class="hint">Short guided lessons. The steps show at the top of the screen; each one is checked as you fly.</p>
@@ -179,6 +190,7 @@
         <button id="open-p2p">Duel a friend</button>
         <button id="open-settings">Settings</button>
         <button id="install" hidden>Install app</button>
+        <button id="open-transfer">Move to another device</button>
         <button id="export">Export progress</button>
         <button id="import">Import progress</button>
         <input id="import-file" type="file" accept="application/json,.json" hidden />

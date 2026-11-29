@@ -3,6 +3,14 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.14.0 — 2026-11-29
+
+Stage 2, part 5: move your progress to another device by QR code.
+
+- **Move to another device** (menu): shows your whole progress as a QR code. Scan it with the other device's camera: it opens the game and offers to load that progress (pilot, level, records, Academy, unlocked jets, settings). You can also copy the link and paste it into the other device's game.
+- Nothing goes through a server: the progress rides in the part of the link after "#", which browsers never send anywhere; the address is cleaned as soon as it is loaded.
+- Loading checks and upgrades the save exactly like importing a file, asks before replacing anything, and refuses codes from a newer version or that were cut short.
+
 ## 0.13.0 — 2026-11-29
 
 Stage 2, part 4: two more jets to fly.

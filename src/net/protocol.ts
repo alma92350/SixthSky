@@ -12,6 +12,7 @@
  * short text codes (or QR codes). `packCode` / `unpackCode` squeeze a session description into such a code.
  * Pure (no DOM), so it is unit-tested.
  */
+import { packText, unpackText } from '../core/codec';
 import type { Command } from '../sim/fighter';
 import type { Duel, DuelEvent, DuelResult } from '../sim/duel';
 import type { Fighter } from '../sim/fighter';
@@ -62,21 +63,6 @@ export function decode(text: string): NetMessage | null {
 /** A pairing code: 'S6' + base64url of the deflated session description (type + SDP). */
 const PREFIX = 'S6';
 
-const toB64Url = (bytes: Uint8Array): string => {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-};
-const fromB64Url = (text: string): Uint8Array => {
-  const b = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4));
-  return Uint8Array.from(b, (c) => c.charCodeAt(0));
-};
-
-async function pipe(data: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
-  const out = new Response(new Blob([data]).stream().pipeThrough(stream));
-  return new Uint8Array(await out.arrayBuffer());
-}
-
 /** Drops SDP lines a data-channel connection does not need, to keep the code (and its QR) small. */
 export function trimSdp(sdp: string): string {
   return sdp
@@ -86,24 +72,14 @@ export function trimSdp(sdp: string): string {
 }
 
 export async function packCode(desc: { type: string; sdp: string }): Promise<string> {
-  const raw = new TextEncoder().encode(`${desc.type}\n${trimSdp(desc.sdp)}`);
-  const packed = typeof CompressionStream !== 'undefined' ? await pipe(raw, new CompressionStream('deflate-raw')) : raw;
-  return PREFIX + (typeof CompressionStream !== 'undefined' ? 'z' : 'r') + toB64Url(packed);
+  return packText(PREFIX, `${desc.type}\n${trimSdp(desc.sdp)}`);
 }
 
 export async function unpackCode(code: string): Promise<{ type: 'offer' | 'answer'; sdp: string } | null> {
-  try {
-    const c = code.replace(/\s+/g, '');
-    if (!c.startsWith(PREFIX)) return null;
-    const mode = c[PREFIX.length];
-    const bytes = fromB64Url(c.slice(PREFIX.length + 1));
-    const raw = mode === 'z' ? await pipe(bytes, new DecompressionStream('deflate-raw')) : bytes;
-    const text = new TextDecoder().decode(raw);
-    const nl = text.indexOf('\n');
-    const type = text.slice(0, nl);
-    if (type !== 'offer' && type !== 'answer') return null;
-    return { type, sdp: text.slice(nl + 1) };
-  } catch {
-    return null;
-  }
+  const text = await unpackText(PREFIX, code);
+  if (!text) return null;
+  const nl = text.indexOf('\n');
+  const type = text.slice(0, nl);
+  if (type !== 'offer' && type !== 'answer') return null;
+  return { type, sdp: text.slice(nl + 1) };
 }

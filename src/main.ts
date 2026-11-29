@@ -1,5 +1,6 @@
 import './ui/style.css';
-import { exportText, importText, SaveStore, shouldRemindExport, type FlightAssist, type SaveData } from './core/save';
+import { exportText, importText, SaveStore, shouldRemindExport, type FlightAssist, type LoadResult, type SaveData } from './core/save';
+import { codeFromText, codeToSave, saveLink, saveToCode } from './core/savecode';
 import { requestPersistentStorage } from './core/storage';
 import { APP_BUILD, APP_VERSION } from './core/version';
 import qrcode from 'qrcode-generator';
@@ -381,16 +382,54 @@ function downloadSave(): void {
 }
 
 async function importSave(file: File): Promise<void> {
-  const r = importText(await file.text());
+  adoptSave(importText(await file.text()), 'file');
+}
+
+/** Replaces the progress in this browser with an imported save, after the player confirms. True if taken. */
+function adoptSave(r: LoadResult, what: 'file' | 'code'): boolean {
   if (!r.ok) {
-    alert(r.reason === 'future' ? 'This save comes from a newer version. Update the game first.' : 'This file is not a Sixth Sky save.');
-    return;
+    alert(r.reason === 'future' ? 'This save comes from a newer version. Update the game first.' : what === 'file' ? 'This file is not a Sixth Sky save.' : 'This is not a Sixth Sky save code (or it was cut short).');
+    return false;
   }
-  if (!confirm(`Replace your progress with this save (${r.save.pilot.callsign}, level ${r.save.pilot.level})?`)) return;
+  if (!confirm(`Replace your progress with this save (${r.save.pilot.callsign}, level ${r.save.pilot.level})?`)) return false;
   save = r.save;
   saves.replace(save);
   applySettings();
   renderMenu();
+  return true;
+}
+
+/** Move to another device (FR-24): show this save as a QR code of a link, and its code to copy. */
+async function openTransfer(): Promise<void> {
+  const code = await saveToCode(save);
+  const link = saveLink(location.href, code);
+  $<HTMLImageElement>('transfer-qr').src = qrDataUrl(link);
+  $<HTMLTextAreaElement>('transfer-code').value = link;
+  $<HTMLTextAreaElement>('transfer-input').value = '';
+  $('transfer-status').textContent = '';
+  save.stats.lastExportAt = new Date().toISOString(); // a copy now exists elsewhere: no export reminder for a while
+  persist();
+  renderMenu();
+  $('transfer').hidden = false;
+}
+
+async function loadTransferCode(text: string): Promise<boolean> {
+  const code = codeFromText(text);
+  if (!code) {
+    $('transfer-status').textContent = 'Paste a code or link that contains "#save=SX".';
+    return false;
+  }
+  const ok = adoptSave(await codeToSave(code), 'code');
+  if (ok) $('transfer').hidden = true;
+  return ok;
+}
+
+/** Opened from a save QR code / link: offer to load it, then clear it from the address bar. */
+async function importFromLink(): Promise<void> {
+  const code = codeFromText(location.hash);
+  if (!code) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  adoptSave(await codeToSave(code), 'code');
 }
 
 let lastFrameMs = 0;
@@ -959,6 +998,10 @@ $('order-bar').addEventListener('pointerdown', (e) => {
   $('order-bar').hidden = true;
 });
 $('again').addEventListener('click', again);
+$('open-transfer').addEventListener('click', () => void openTransfer());
+$('transfer-close').addEventListener('click', () => ($('transfer').hidden = true));
+$('transfer-copy').addEventListener('click', () => void copyText($<HTMLTextAreaElement>('transfer-code').value));
+$('transfer-load').addEventListener('click', () => void loadTransferCode($<HTMLTextAreaElement>('transfer-input').value));
 $('open-academy').addEventListener('click', () => {
   renderAcademy();
   $('academy').hidden = false;
@@ -1025,5 +1068,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 applySettings();
 resize();
 renderMenu();
+void importFromLink();
 // The renderer's loop (not requestAnimationFrame) keeps running inside a VR session.
 world.renderer.setAnimationLoop(frame);

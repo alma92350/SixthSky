@@ -19,7 +19,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 
 ## 1b. Versions
 
-Every pull request that reaches `main` bumps the minor version (`npm version minor --no-git-tag-version`) and adds a `CHANGELOG.md` entry; CI fails a PR that does not raise the version. The menu shows the running version, so the owner can check which features are deployed. Current: **0.13.0**.
+Every pull request that reaches `main` bumps the minor version (`npm version minor --no-git-tag-version`) and adds a `CHANGELOG.md` entry; CI fails a PR that does not raise the version. The menu shows the running version, so the owner can check which features are deployed. Current: **0.14.0**.
 
 ## 2. Run it
 
@@ -120,7 +120,7 @@ Scope from the PRD: all 4 hero jets, drone families, Skirmish and Squadron Clash
 2. ~~Skirmish~~ **Done (0.11.0):** `createDuel(..., { kind: 'skirmish', jetsB, dronesB, jetsGunOnly })`. Enemy wingman jets are `Drone` entries with `jet: true` (Ronin airframe and sensors, 100 HP, guns + IR missiles), flown by `droneCommand` (jets always attack once they know where you are; anyone whose leader is down attacks). The fight ends when the player or every enemy jet is down; the leader's death sends `kill` without ending it (`leaderDown`). All AI wingmen now beam + countermeasures against a missile within 8 km. `main.ts`: `game` ('duel' | 'skirmish'), `SQUADRON` by difficulty, result text, `bankFlight(..., countsAsDuel)`. Smoke test covers it. Not done: waves, co-op Skirmish over P2P, the bot giving its squadron orders.
 3. ~~Academy~~ **Done (0.12.0):** `src/sim/academy.ts`: `LESSONS` (flight, guns, bvr, defense, drones), each with `setup(seed)` → Duel, a scripted `enemy`, an optional `script` run after each `stepDuel` (the defence lesson injects a training radar missile with `notchChance` 0.85), ordered `steps` with `done(ctx)` and an optional `failed`. `LessonRun` tracks progress. `tests/academy.test.ts` flies every lesson to completion with a scripted player (and fails the defence lesson when the missile is ignored). `main.ts`: game 'academy', `lessonRun`, HUD `#lesson`, menu panel `#academy`, `showLessonResult`, `again()`. Save v6: `academy` (completed ids) and `stats.skirmishesWon/Lost`.
 4. ~~More hero jets~~ **Done (0.13.0):** airframes `MONOLITH`, `HARROW` (`src/flight/model.ts`), sensors `MONOLITH_SENSORS`, `HARROW_SENSORS` with `jamming` (cuts enemy radar detection range while the jammer's radar is on; `updateTrack`), `src/sim/jets.ts` (`JETS`: airframe, sensors, load, drones; `makeJet`), `src/core/progress.ts` (`jetUnlocked`, `UNLOCK_RULES`). Save v7: `settings.jet`. `main.ts`: `playerJet()` (hoisted function: `const` arrows used by `newDuel` at load crash with a TDZ error, which the smoke test catches), jet select in Settings, unlock note on results. `tests/jets.test.ts`. Not done: own cockpit/model per jet, the AI weapons officer voice, jets for the enemy side.
-5. Save transfer by QR code (FR-24).
+5. ~~Save transfer by QR code (FR-24)~~ **Done (0.14.0):** `src/core/codec.ts` (deflate + base64url, shared with the pairing codes), `src/core/savecode.ts` (`saveToCode` / `codeToSave` through `deserialize`, `saveLink` puts the code in the URL fragment, `codeFromText` reads a link, hash or bare code). `main.ts`: menu panel `#transfer`, `adoptSave` (shared with file import), `importFromLink` on start (then clears the hash). Smoke test moves a save between two browser contexts.
 6. First campaign arc (8 missions).
 
 ## 6. Known issues and gaps
