@@ -36,6 +36,8 @@ export interface XrHudInfo {
   hit: boolean;
   /** Drone wingmen line ("2 WISP ATTACK FREE"), null without drones. */
   wingmen: string | null;
+  /** Academy: the current lesson step, null otherwise. */
+  lesson?: string | null;
   /** True while the right hand grabs the stick. */
   grabbing: boolean;
   /** Shown big after a fight, with what the buttons do. */
@@ -251,6 +253,7 @@ export class XrView {
     if (this.hitFlash > 0) text('HIT', HUD_W / 2, 180, 40, '#ffd166', 'center');
     if (i.grabbing) text('STICK', 40, 290, 26);
     if (i.wingmen) text(i.wingmen, HUD_W / 2, HUD_H - 82, 28, '#9fd8ff', 'center');
+    if (i.lesson) text(i.lesson.length > 44 ? `${i.lesson.slice(0, 43)}…` : i.lesson, HUD_W / 2, HUD_H - 125, 26, '#ffd166', 'center');
     // Bottom: stores.
     text(`GUN ${i.gun}   MSL ${i.msl}   MRM ${i.mrm}   CM ${i.cm}`, HUD_W / 2, HUD_H - 40, 30, GREEN, 'center');
   }

@@ -16,6 +16,7 @@ import { hasLock, isAlive, makeFighter, type Command, type Fighter } from './sim
 import { GUN, pipperDirection } from './sim/gun';
 import { launchZone } from './sim/missile';
 import { situationPicture, type SituationItem } from './ui/situation';
+import { LESSONS, LessonRun, lessonById } from './sim/academy';
 import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './sim/sensors';
 import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
@@ -76,8 +77,12 @@ const SQUADRON = {
   ace: { jetsB: 2, dronesB: 2, jetsGunOnly: false },
 } as const;
 /** What the player flies against the AI: a Duel (one Ronin) or a Skirmish (a whole squadron). */
-type Game = 'duel' | 'skirmish';
+type Game = 'duel' | 'skirmish' | 'academy';
 let game: Game = 'duel';
+/** The Academy lesson being flown (game 'academy'), and the fight events since its last check. */
+let lessonRun: LessonRun | null = null;
+let lessonEvents: DuelEvent[] = [];
+let lessonShown = '';
 
 let duel: Duel = newDuel(1);
 let ai = new Bot(1);
@@ -106,6 +111,7 @@ function newP2PDuel(): Duel {
 
 function newDuel(seed: number): Duel {
   const start = initialState();
+  if (game === 'academy' && lessonRun) return lessonRun.lesson.setup(seed);
   const opts = game === 'skirmish' ? { dronesA: 2, ...SQUADRON[save.settings.difficulty], kind: 'skirmish' as const } : { dronesA: 2, dronesB: ENEMY_DRONES[save.settings.difficulty] };
   return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), opts);
 }
@@ -148,14 +154,16 @@ function persist(): void {
 }
 
 /** Banks the flight time and XP into the save; a won duel adds a bonus. */
-/** `countsAsDuel`: a Skirmish adds XP but not to the Duel record. */
-function bankFlight(outcome: 'won' | 'lost' | 'none', countsAsDuel = true): void {
+/** Banks a flight; a win or loss goes to the Duel or the Skirmish record (the Academy keeps its own). */
+function bankFlight(outcome: 'won' | 'lost' | 'none', kind: 'duel' | 'skirmish' | 'academy' = 'duel'): void {
   save.stats.flights += 1;
   save.stats.flightSeconds += Math.round(flightSeconds);
   save.pilot.xp += Math.floor(flightSeconds / 10) + (outcome === 'won' ? 50 : 0);
   save.pilot.level = 1 + Math.floor(save.pilot.xp / 100);
-  if (outcome === 'won' && countsAsDuel) save.stats.duelsWon += 1;
-  if (outcome === 'lost' && countsAsDuel) save.stats.duelsLost += 1;
+  if (kind === 'duel' && outcome === 'won') save.stats.duelsWon += 1;
+  if (kind === 'duel' && outcome === 'lost') save.stats.duelsLost += 1;
+  if (kind === 'skirmish' && outcome === 'won') save.stats.skirmishesWon += 1;
+  if (kind === 'skirmish' && outcome === 'lost') save.stats.skirmishesLost += 1;
   persist();
 }
 
@@ -176,15 +184,87 @@ function endFlight(): void {
   renderMenu();
 }
 
+/** An Academy lesson is over (done or failed): record it and offer the next one or a retry. */
+function showLessonResult(run: LessonRun): void {
+  flying = false;
+  const done = run.complete;
+  const l = run.lesson;
+  const first = done && !save.academy.includes(l.id);
+  if (first) save.academy.push(l.id);
+  bankFlight('none', 'academy');
+  if (first) save.pilot.xp += 30;
+  persist();
+  const next = LESSONS[LESSONS.indexOf(l) + 1];
+  $('result-title').textContent = done ? 'LESSON COMPLETE' : 'TRY AGAIN';
+  $('result-detail').textContent = done ? `${l.title}: done.${first ? ' +30 XP.' : ''} ${next ? `Next: ${next.title}.` : 'You have finished the Academy.'}` : `${l.title}: ${run.failure ?? ''}`;
+  $('result').className = done ? 'win' : 'loss';
+  $('again').textContent = done ? (next ? 'Next lesson' : 'Fly a Duel') : 'Try again';
+  $('again').hidden = false;
+  $('result').hidden = false;
+  xrResult = { title: done ? 'LESSON COMPLETE' : 'TRY AGAIN', win: done, hint: done ? (next ? 'A: NEXT LESSON    B: LEAVE VR' : 'A: DUEL    B: LEAVE VR') : 'A: TRY AGAIN    B: LEAVE VR' };
+  renderAcademy();
+}
+
+/** The lesson panel: "Title · 2/4: what to do" and, on a second line, how. */
+function lessonLine(run: LessonRun): string {
+  const l = run.lesson;
+  if (run.complete) return `${l.title} · done\n`;
+  const s = l.steps[run.step]!;
+  return `${l.title} · ${run.step + 1}/${l.steps.length}: ${s.text}\n${s.how}`;
+}
+
+/** "Fight again" / "Next lesson" / "Try again", by what was just flown. */
+function again(): void {
+  if (game === 'academy' && lessonRun) {
+    const next = LESSONS[LESSONS.indexOf(lessonRun.lesson) + 1];
+    if (lessonRun.complete) {
+      if (next) lessonRun = new LessonRun(next);
+      else {
+        lessonRun = null;
+        startFlight('ai', 'duel');
+        return;
+      }
+    }
+    startFlight('ai', 'academy');
+    return;
+  }
+  startFlight('ai');
+}
+
+function startLesson(id: string): void {
+  const l = lessonById(id);
+  if (!l) return;
+  lessonRun = new LessonRun(l);
+  $('academy').hidden = true;
+  startFlight('ai', 'academy');
+}
+
+function renderAcademy(): void {
+  const list = $('academy-list');
+  list.replaceChildren(
+    ...LESSONS.map((l, i) => {
+      const b = document.createElement('button');
+      b.className = 'lesson';
+      b.textContent = `${save.academy.includes(l.id) ? '✓ ' : ''}${i + 1}. ${l.title}: ${l.summary}`;
+      b.addEventListener('click', () => startLesson(l.id));
+      return b;
+    }),
+  );
+}
+
 /** The duel is over: bank it and show what happened. */
 function showResult(): void {
+  if (game === 'academy' && lessonRun) {
+    showLessonResult(lessonRun);
+    return;
+  }
   const r = duel.result;
   if (!r) return;
   flying = false;
   const won = r.winner === my;
   const lost = r.winner === op || (r.winner === null && r.reason !== 'timeout');
   const foe = mode === 'ai' ? ENEMY_JET : my === 'a' ? `friend's ${ENEMY_JET}` : `friend's ${PLAYER_JET}`;
-  bankFlight(won ? 'won' : lost ? 'lost' : 'none', duel.kind === 'duel');
+  bankFlight(won ? 'won' : lost ? 'lost' : 'none', duel.kind);
   const secs = Math.round(r.time);
   const weapon = r.reason === 'missile' ? 'with a missile' : 'with the gun';
   let title: string;
@@ -208,12 +288,16 @@ function showResult(): void {
   $('result-detail').textContent = `${detail} Record: ${save.stats.duelsWon} won, ${save.stats.duelsLost} lost.`;
   $('result').className = won ? 'win' : 'loss';
   $('again').hidden = mode !== 'ai'; // a rematch with a friend needs new codes
+  $('again').textContent = 'Fight again';
   xrResult = { title, win: won, hint: mode === 'ai' ? 'A: FLY AGAIN    B: LEAVE VR' : 'B: LEAVE VR' };
   $('result').hidden = false;
 }
 
 function startFlight(m: Mode = 'ai', g: Game = m === 'ai' ? game : 'duel'): void {
   game = g;
+  if (game === 'academy' && lessonRun) lessonRun = new LessonRun(lessonRun.lesson); // a fresh try
+  lessonEvents = [];
+  lessonShown = '';
   audio.start(); // always from a click or key press, as browsers require
   mode = m;
   my = m === 'guest' ? 'b' : 'a';
@@ -229,6 +313,7 @@ function startFlight(m: Mode = 'ai', g: Game = m === 'ai' ? game : 'duel'): void
   world.setBogeyVisible(true);
   head = centeredHead();
   controls.resetView();
+  if (game === 'academy' && lessonRun?.lesson.radarOff) controls.radarOn = false;
   gyro.recenter(); // the grip at the start is "stick centred"
   aimAz = pathAttitude(duel[my].state).heading;
   aimEl = 0;
@@ -248,7 +333,7 @@ function isTouch(): boolean {
 }
 
 function renderMenu(): void {
-  $('pilot').textContent = `${save.pilot.callsign} · level ${save.pilot.level} · ${save.stats.flights} flights · duels ${save.stats.duelsWon}–${save.stats.duelsLost}`;
+  $('pilot').textContent = `${save.pilot.callsign} · level ${save.pilot.level} · ${save.stats.flights} flights · duels ${save.stats.duelsWon}–${save.stats.duelsLost} · skirmishes ${save.stats.skirmishesWon}–${save.stats.skirmishesLost} · Academy ${save.academy.length}/${LESSONS.length}`;
   $('fly').textContent = `Duel · ${DIFFICULTY_LABEL[save.settings.difficulty]}`;
   const sq = SQUADRON[save.settings.difficulty];
   $('skirmish').textContent = `Skirmish · ${1 + sq.jetsB} jets, ${sq.dronesB} drone${sq.dronesB === 1 ? '' : 's'}`;
@@ -297,7 +382,7 @@ function frame(now: number): void {
   xrNow = pads ? xrPads.read(pads.left, pads.right, dt) : null;
   controls.xr = flying ? xrNow : null;
   if (xrNow && !flying) {
-    if (xrNow.confirm && (mode === 'ai' || !xrResult)) startFlight('ai');
+    if (xrNow.confirm && (mode === 'ai' || !xrResult)) again();
     else if (xrNow.back) {
       endFlight();
       xr.exit();
@@ -354,8 +439,12 @@ function frame(now: number): void {
       acc += dt;
       while (acc >= STEP) {
         // The other side: the friend's latest controls, or the bot fighting whichever of our aircraft it chose.
-        const other = mode === 'host' ? remoteCmd : ai.decide(duel[op], entity(duel, duel[op].targetId) ?? duel[my], STEP, pilotContext(duel, op));
+        const other = mode === 'host' ? remoteCmd : game === 'academy' && lessonRun ? lessonRun.lesson.enemy(duel) : ai.decide(duel[op], entity(duel, duel[op].targetId) ?? duel[my], STEP, pilotContext(duel, op));
         stepDuel(duel, player, other, STEP);
+        if (game === 'academy' && lessonRun) {
+          lessonEvents.push(...duel.events);
+          lessonRun.lesson.script?.(duel);
+        }
         if (mode === 'host') {
           remoteCmd = { ...remoteCmd, fireMissile: false, fireRadarMissile: false };
           hostEvents.push(...duel.events);
@@ -394,6 +483,12 @@ function frame(now: number): void {
       }
     }
     flightSeconds += dt;
+    if (game === 'academy' && lessonRun) {
+      lessonRun.check({ d: duel, padlock: controls.padlock, events: lessonEvents });
+      lessonEvents = [];
+      if (duel.result && !lessonRun.complete && !lessonRun.failure) lessonRun.failure = duel.result.winner === my ? 'He went down before the lesson was done.' : 'You went down.';
+      if ((lessonRun.complete || lessonRun.failure) && resultShownIn < 0) resultShownIn = 1;
+    }
     if (duel.result && resultShownIn < 0) resultShownIn = 1.5; // let the fireball play first
   }
   if (resultShownIn >= 0 && (!paused || mode !== 'ai')) {
@@ -486,6 +581,15 @@ function frame(now: number): void {
     },
     dt,
   );
+  // Academy: the current step on the HUD (only rewritten when it changes).
+  const lessonText = game === 'academy' && lessonRun && flying ? lessonLine(lessonRun) : '';
+  if (lessonText !== lessonShown) {
+    lessonShown = lessonText;
+    $('lesson').hidden = !lessonText;
+    const [what, how] = lessonText.split('\n');
+    $('lesson-step').textContent = what ?? '';
+    $('lesson-how').textContent = how ?? '';
+  }
   // The cockpit's large display and moving stick and throttle (stage 1c cockpit).
   const me = duel[my];
   const items: SituationItem[] = [];
@@ -561,6 +665,7 @@ function updateXrHud(flight: FlightState, tgt: Fighter, level: ReturnType<typeof
       inNez: alive && me.radarOn && level === 'weapons' && me.radarMissiles > 0 && range <= launchZone(flight, me.track.pos, me.track.vel).nez,
       alert: !flying ? null : ctx.incoming.length > 0 ? 'MISSILE' : flight.stalled ? 'STALL' : vis.warning ? 'G-LOC RISK' : ctx.spiked ? 'SPIKE' : null,
       hit: scoredHit,
+      lesson: game === 'academy' && lessonRun && flying && !lessonRun.complete ? lessonRun.lesson.steps[lessonRun.step]!.text.toUpperCase() : null,
       wingmen: duel.drones.some((dr) => dr.side === my) ? `${duel.drones.filter((dr) => dr.side === my && entity(duel, dr.id)).length} WISP ${duel.orders[my].order.toUpperCase()} ${duel.orders[my].weaponsFree ? 'FREE' : 'HOLD'}` : null,
       grabbing: !!xrNow?.grabbing,
       result: flying ? null : xrResult ?? { title: 'SIXTH SKY', win: true, hint: 'A: DUEL    B: LEAVE VR' },
@@ -812,7 +917,12 @@ $('order-bar').addEventListener('pointerdown', (e) => {
   controls.queueOrder(b.dataset.order as 'attack');
   $('order-bar').hidden = true;
 });
-$('again').addEventListener('click', () => startFlight('ai'));
+$('again').addEventListener('click', again);
+$('open-academy').addEventListener('click', () => {
+  renderAcademy();
+  $('academy').hidden = false;
+});
+$('academy-close').addEventListener('click', () => ($('academy').hidden = true));
 $('to-menu').addEventListener('click', endFlight);
 $('install').addEventListener('click', () => void promptInstall().then(renderMenu));
 $('export').addEventListener('click', downloadSave);

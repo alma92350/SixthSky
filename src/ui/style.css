@@ -170,3 +170,10 @@ body.layout-mirrored .pad-btn.ord-btn { left: 190px; }
 
 .vr-only { display: none; }
 body.xr-ok .vr-only { display: block; }
+
+/* Academy: the lesson step at the top of the screen, and the lesson list. */
+#lesson { position: absolute; top: max(58px, calc(env(safe-area-inset-top) + 48px)); left: 50%; transform: translateX(-50%); max-width: min(92vw, 620px); padding: 6px 14px; text-align: center; color: #ffd166; background: rgba(6, 12, 18, 0.55); border: 1px solid rgba(255, 209, 102, 0.6); border-radius: 8px; }
+#lesson-step { font-weight: 700; }
+#lesson-how { font-size: 0.8rem; opacity: 0.85; }
+#academy-list { display: flex; flex-direction: column; gap: 8px; }
+#academy-list .lesson { text-align: left; }

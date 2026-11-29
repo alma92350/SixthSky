@@ -3,6 +3,20 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.12.0 — 2026-11-29
+
+Stage 2, part 3: the Academy.
+
+- **Academy** (menu): five short guided lessons. The current step shows at the top of the screen (and on the VR helmet display) and is checked as you fly:
+  1. Flight basics: climb, turn east, pull 5 G, level off.
+  2. Padlock and guns: lock your view on a target and shoot it down.
+  3. Beyond visual range: radar on, build a WPN track, fire inside the launch zone, keep the radar on him until it hits.
+  4. Missile defence: a radar missile comes at you; notch it and drop chaff.
+  5. Drone command: send your Wisps to scout, get their datalink track, order the attack.
+- A finished lesson gets a ✓ and 30 XP the first time; after each one you can go straight to the next, or try again.
+- **Skirmish wins and losses are now recorded** (shown on the menu with your Academy progress).
+- Saves move to version 6 (Academy progress and Skirmish results); older saves upgrade automatically.
+
 ## 0.11.0 — 2026-11-29
 
 Stage 2, part 2: Skirmish.

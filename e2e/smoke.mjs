@@ -152,7 +152,7 @@ for (const [name, ctxOpts] of [
   if (name === 'phone') await page.selectOption('select[name=touchLayout]', 'mirrored');
   await page.click('#close-settings');
   const set = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-  check(set?.version === 5 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
+  check(set?.version === 6 && set?.settings?.assist === 'manual' && set?.settings?.difficulty === 'trainee', `${name}: settings are saved`);
   check((await page.locator('#fly').textContent()) === 'Duel · Trainee', `${name}: the Duel button shows the difficulty`);
   if (name === 'phone') {
     check(set?.settings?.touchLayout === 'mirrored', `${name}: left-handed layout saved`);
@@ -212,7 +212,7 @@ for (const [name, ctxOpts] of [
     await page.click('#to-menu');
     check(await page.locator('#fly').isVisible(), `${name}: back to the menu from the result screen`);
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sixthsky.save') ?? '{}'));
-    check(after?.stats?.duelsLost === 1 && after?.version === 5, `${name}: the lost duel is saved`);
+    check(after?.stats?.duelsLost === 1 && after?.version === 6, `${name}: the lost duel is saved`);
   }
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();
@@ -230,6 +230,15 @@ for (const [name, ctxOpts] of [
   await page.waitForTimeout(2500);
   check(/JETS LEFT/.test(await page.locator('#hud-sensors').textContent()), 'skirmish: HUD counts the enemy jets left');
   check(errors.length === 0, `skirmish: no page errors ${errors.join(' | ')}`);
+  // Academy: the lesson list opens, a lesson starts and its first step shows at the top of the screen.
+  await page.goto(base);
+  await page.click('#open-academy');
+  check((await page.locator('#academy-list .lesson').count()) === 5, 'academy: five lessons listed');
+  await page.locator('#academy-list .lesson').first().click();
+  await page.waitForTimeout(1200);
+  check(/1\/4: Climb/.test(await page.locator('#lesson-step').textContent()), 'academy: the first step shows on the HUD');
+  await page.screenshot({ path: `${outDir}/academy-lesson.png` });
+  check(errors.length === 0, `academy: no page errors ${errors.join(' | ')}`);
   await ctx.close();
 }
 

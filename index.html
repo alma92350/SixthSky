@@ -34,6 +34,7 @@
       <div class="hud-top"><span id="hud-hdg">000</span></div>
       <div class="hud-bottom"><span id="hud-g">1.0 G</span> · <span id="hud-thr">60%</span></div>
       <div id="hud-box" hidden></div>
+      <div id="lesson" hidden><div id="lesson-step"></div><div id="lesson-how"></div></div>
     </div>
     <div id="vignette"></div>
     <div id="blackout" aria-hidden="true"><span id="gloc-label" hidden>G-LOC</span></div>
@@ -65,6 +66,12 @@
       </div>
     </section>
 
+    <section id="academy" class="panel" hidden aria-label="Academy">
+      <h2>ACADEMY</h2>
+      <p class="hint">Short guided lessons. The steps show at the top of the screen; each one is checked as you fly.</p>
+      <div id="academy-list"></div>
+      <div class="row"><button id="academy-close">Close</button></div>
+    </section>
     <section id="p2p" class="panel" hidden aria-label="Duel a friend">
       <h2>DUEL A FRIEND</h2>
       <p class="hint">No server and no account: you swap two codes, by copy-paste or QR. The host flies the Warden, the friend the Ronin. Same Wi-Fi works best.</p>
@@ -163,6 +170,7 @@
       <button id="skirmish">Skirmish</button>
       <button id="fly-vr" class="primary" hidden>Duel in VR</button>
       <div class="row">
+        <button id="open-academy">Academy</button>
         <button id="open-p2p">Duel a friend</button>
         <button id="open-settings">Settings</button>
         <button id="install" hidden>Install app</button>

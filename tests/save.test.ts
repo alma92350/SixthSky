@@ -46,7 +46,7 @@ describe('saves', () => {
     if (!r.ok) return;
     expect(r.save.version).toBe(SAVE_VERSION);
     expect(r.save.pilot).toEqual({ callsign: 'Viper', level: 3, xp: 250 });
-    expect(r.save.stats).toEqual({ flights: 12, flightSeconds: 900, lastExportAt: null, duelsWon: 0, duelsLost: 0 });
+    expect(r.save.stats).toEqual({ flights: 12, flightSeconds: 900, lastExportAt: null, duelsWon: 0, duelsLost: 0, skirmishesWon: 0, skirmishesLost: 0 });
   });
 
   it('migrates a v2 save to v3, adding the new settings with safe defaults', () => {
@@ -68,12 +68,28 @@ describe('saves', () => {
     expect(r.save.settings).toMatchObject({ assist: 'standard', sound: false, gyro: true, touchLayout: 'mirrored', mouseAim: false, hudMode: 'full', difficulty: 'rookie' });
   });
 
+  it('migrates a v5 save to v6, keeping its data and adding Academy progress and Skirmish results', () => {
+    const v5 = { version: 5, pilot: { callsign: 'Kestrel', level: 4, xp: 320 }, unlocks: ['warden'], stats: { flights: 9, duelsWon: 4, duelsLost: 2 } };
+    const r = deserialize(JSON.stringify(v5));
+    if (!r.ok) throw new Error('should load');
+    expect(r.save.version).toBe(SAVE_VERSION);
+    expect(r.save.pilot.callsign).toBe('Kestrel');
+    expect(r.save.stats).toMatchObject({ flights: 9, duelsWon: 4, duelsLost: 2, skirmishesWon: 0, skirmishesLost: 0 });
+    expect(r.save.academy).toEqual([]);
+  });
+
+  it('keeps only valid Academy lesson ids', () => {
+    const r = deserialize(JSON.stringify({ version: 6, academy: ['flight', 'flight', 42, 'guns'] }));
+    if (!r.ok) throw new Error('should load');
+    expect(r.save.academy).toEqual(['flight', 'guns']);
+  });
+
   it('migrates a v4 save to v5, renaming real aircraft designations to the fictional names', () => {
     const v4 = { version: 4, unlocks: ['f-47', 'j-50', 'su-x', 'warden'] };
     const r = deserialize(JSON.stringify(v4));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.save.version).toBe(5);
+    expect(r.save.version).toBe(SAVE_VERSION);
     expect(r.save.unlocks).toEqual(['warden', 'ronin', 'harrow']);
   });
 

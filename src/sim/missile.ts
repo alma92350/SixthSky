@@ -87,6 +87,8 @@ export interface Missile {
   active: boolean; // radar missile: own seeker on (always true for IR)
   chaffSeen: number; // chaff bundles already offered to the radar seeker
   notchRolled: boolean; // radar missile: the notch has had its one chance against this seeker
+  /** Training missiles (Academy) are easier to notch than MRM.notchChance. */
+  notchChance?: number;
   /** Radar missile: the last guidance point received by datalink (flown to inertially when updates stop). */
   gx: number;
   gy: number;
