@@ -5,7 +5,7 @@ import { defaultStore, readKey, writeKey, type KeyValueStore } from './storage';
  * Bump SAVE_VERSION whenever the shape changes, and add a migration below:
  * an old save must always load in a new build (tested in tests/save.test.ts).
  */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const SAVE_KEY = 'sixthsky.save';
 const EXPORT_TAG = 'sixthsky-save';
 
@@ -34,7 +34,9 @@ export interface SaveData {
     hudMode: HudMode; // declutter level (FR-03)
     difficulty: Difficulty; // how well the AI flies and shoots in the Duel
   };
-  stats: { flights: number; flightSeconds: number; lastExportAt: string | null; duelsWon: number; duelsLost: number };
+  stats: { flights: number; flightSeconds: number; lastExportAt: string | null; duelsWon: number; duelsLost: number; skirmishesWon: number; skirmishesLost: number };
+  /** Academy lessons completed (lesson ids from src/sim/academy.ts). */
+  academy: string[];
 }
 
 export function newSave(now: Date = new Date()): SaveData {
@@ -46,7 +48,8 @@ export function newSave(now: Date = new Date()): SaveData {
     pilot: { callsign: 'Rookie', level: 1, xp: 0 },
     unlocks: ['warden'],
     settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie' },
-    stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0 },
+    stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0, skirmishesWon: 0, skirmishesLost: 0 },
+    academy: [],
   };
 }
 
@@ -81,6 +84,14 @@ const migrations: Record<number, (d: AnyRecord) => void> = {
   4: (d) => {
     const renamed: Record<string, string> = { 'f-47': 'warden', 'fa-xx': 'warden-n', 'f/a-xx': 'warden-n', 'j-36': 'monolith', 'j-50': 'ronin', 'su-x': 'harrow' };
     if (Array.isArray(d.unlocks)) d.unlocks = [...new Set(d.unlocks.map((u) => (typeof u === 'string' ? (renamed[u] ?? u) : u)))];
+  },
+  // v5 -> v6: stage 2: Academy lessons completed, Skirmish results.
+  5: (d) => {
+    if (!Array.isArray(d.academy)) d.academy = [];
+    const stats = (d.stats && typeof d.stats === 'object' ? d.stats : {}) as AnyRecord;
+    if (typeof stats.skirmishesWon !== 'number') stats.skirmishesWon = 0;
+    if (typeof stats.skirmishesLost !== 'number') stats.skirmishesLost = 0;
+    d.stats = stats;
   },
 };
 
@@ -131,7 +142,10 @@ function normalize(d: AnyRecord): SaveData {
       lastExportAt: typeof st.lastExportAt === 'string' ? st.lastExportAt : null,
       duelsWon: Math.floor(pickNum(st.duelsWon, 0, 0)),
       duelsLost: Math.floor(pickNum(st.duelsLost, 0, 0)),
+      skirmishesWon: Math.floor(pickNum(st.skirmishesWon, 0, 0)),
+      skirmishesLost: Math.floor(pickNum(st.skirmishesLost, 0, 0)),
     },
+    academy: Array.isArray(d.academy) ? [...new Set(d.academy.filter((a): a is string => typeof a === 'string' && a.length <= 40))] : [],
   };
 }
 

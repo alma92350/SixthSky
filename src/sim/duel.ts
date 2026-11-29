@@ -398,7 +398,7 @@ export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): voi
       // Terminal: the first time the active seeker sees him notching, he may drop out of its Doppler gate.
       if (m.active && !m.notchRolled && isNotching(m, target.state)) {
         m.notchRolled = true;
-        if (d.rng.next() < MRM.notchChance) {
+        if (d.rng.next() < (m.notchChance ?? MRM.notchChance)) {
           m.guided = false;
           d.events.push({ type: 'decoyed', by: teamOf(m.target) });
         }
