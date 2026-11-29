@@ -9,24 +9,25 @@
  *   decoy   fly at the enemy with radar on and afterburner: big, loud, the nearest target
  *   attack  engage the leader's target: close in, gun and IR missiles
  *
- * Weapons hold stops all firing. Drones share the sim's flight model and steering with the bot.
+ * Drones go for their leader's current target (an enemy jet or drone). Weapons hold stops all firing. Drones share the sim's flight model and steering with the bot.
  */
 import { pathAttitude, type FlightState } from '../flight/model';
 import { pullOutHeight, steerNose } from './bot';
 import type { Command } from './fighter';
 import { hasLock } from './fighter';
 import { GUN, gunSolution } from './gun';
-import type { Drone, Duel } from './duel';
+import { entity, type Drone, type Duel } from './duel';
 import { TRACK } from './sensors';
 import { add, len, positionOf, scale, sub, toBody, unit, v3, type V3 } from './vec';
 
 const ENGAGE_NEAR_LEADER = 8000; // m: screen turns into a fight inside this
 const SCOUT_AHEAD = 12000; // m
 
-/** Where the drone believes the enemy jet is: its own track, or its leader's (datalink), or nowhere. */
+/** Where the drone believes its target is: its own track, or its leader's (datalink), or nowhere. */
 function enemyEstimate(d: Duel, dr: Drone): { pos: V3; vel: V3 } | null {
-  const own = dr.f.tracks.b;
-  const leader = d[dr.side].tracks.b;
+  const id = dr.f.targetId;
+  const own = dr.f.tracks[id];
+  const leader = d[dr.side].tracks[id];
   const best = own && (!leader || own.quality >= leader.quality) ? own : leader;
   return best && best.quality >= TRACK.suspected ? { pos: best.pos, vel: best.vel } : null;
 }
@@ -73,7 +74,7 @@ export function droneCommand(d: Duel, dr: Drone, _dt: number): Command {
     case 'attack': {
       if (!enemy) break; // nothing to attack yet: hold formation (below)
       const range = len(sub(enemy.pos, me));
-      const truth = d.b.state;
+      const truth = (entity(d, dr.f.targetId) ?? d[dr.side === 'a' ? 'b' : 'a']).state;
       const sol = gunSolution(s, truth);
       const aim = range < 1800 && dr.f.track.quality >= TRACK.tracked ? add(me, scale(sol.leadDir, sol.range)) : enemy.pos;
       const throttle = range < 700 ? 0.5 : 1;

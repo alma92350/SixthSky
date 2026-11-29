@@ -192,8 +192,8 @@ export class World {
     });
   }
 
-  /** Shows the drone wingmen (smaller, blue-grey jets); `null` entries are shot down. */
-  setDrones(list: readonly (FlightState | null)[]): void {
+  /** Shows the drones: yours blue-grey, the enemy's dark grey (smaller jets); `null` entries are shot down. */
+  setDrones(list: readonly ({ state: FlightState; enemy: boolean } | null)[]): void {
     while (this.droneMeshes.length < list.length) {
       const m = this.makeJet(0x5b7a99);
       m.scale.setScalar(2);
@@ -201,13 +201,26 @@ export class World {
       this.scene.add(m);
     }
     this.droneMeshes.forEach((mesh, i) => {
-      const s = list[i];
-      mesh.visible = !!s;
-      if (!s) return;
+      const d = list[i];
+      mesh.visible = !!d;
+      if (!d) return;
+      const s = d.state;
+      this.tintJet(mesh, d.enemy ? 0x4a4d52 : 0x5b7a99);
       mesh.position.set(s.x, s.y, s.z);
       const b = bodyBasis(s);
       this.basis.makeBasis(this.tmpA.set(b.right.x, b.right.y, b.right.z), this.tmpB.set(b.up.x, b.up.y, b.up.z), this.tmpC.set(-b.forward.x, -b.forward.y, -b.forward.z));
       mesh.quaternion.setFromRotationMatrix(this.basis);
+    });
+  }
+
+  /** Recolours a jet made by `makeJet` (its first material), only when the colour changes. */
+  private tintJet(jet: THREE.Object3D, color: number): void {
+    jet.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
+      if (mat && 'color' in mat && mat.userData.tint !== undefined && mat.userData.tint !== color) {
+        mat.color.setHex(color);
+        mat.userData.tint = color;
+      }
     });
   }
 
@@ -341,6 +354,7 @@ export class World {
   private makeJet(color: number): THREE.Group {
     const g = new THREE.Group();
     const mat = new THREE.MeshLambertMaterial({ color, flatShading: true });
+    mat.userData.tint = color;
     const shape = new THREE.Shape();
     shape.moveTo(0, -9);
     shape.lineTo(7, 5);

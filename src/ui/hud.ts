@@ -1,6 +1,6 @@
 import { attitude, type AssistLevel, type FlightState } from '../flight/model';
 import type { Vision } from '../flight/pilot';
-import { DRONE_NAME } from '../content/aircraft';
+import { DRONE_NAME, ENEMY_DRONE_NAME } from '../content/aircraft';
 
 const KNOTS = 1.94384;
 const FEET = 3.28084;
@@ -32,6 +32,10 @@ export interface HudFrame {
   trackRange: number | null;
   /** True inside the radar missile's launch range with a weapons-quality track and the radar on. */
   mrmInRange: boolean;
+  /** True when the current target is an enemy drone, not the enemy jet. */
+  targetIsDrone?: boolean;
+  /** Radar missile launch zone against the current target (m), with its range; null when not shown. */
+  zone?: { rmax: number; nez: number; range: number } | null;
   /** A vague contact (suspected): an uncertainty circle at the estimate, radius in pixels; null otherwise. */
   contact: (ScreenPoint & { radiusPx: number }) | null;
   /** Sensor track on the enemy (FR-05). */
@@ -76,6 +80,7 @@ export class Hud {
   private readonly aimMark = byId('hud-aim');
   private readonly contactMark = byId('hud-contact');
   private readonly sensorLine = byId('hud-sensors');
+  private readonly zone = byId('hud-zone');
   private readonly spike = byId('hud-spike');
   private readonly wingLine = byId('hud-wingmen');
   private readonly droneMarks: HTMLElement[] = [byId('hud-drone1'), byId('hud-drone2')];
@@ -116,11 +121,25 @@ export class Hud {
       this.contactMark.style.width = this.contactMark.style.height = `${2 * r}px`;
       this.contactMark.style.transform = `translate(${f.contact.x - r}px, ${f.contact.y - r}px)`;
     } else this.contactMark.hidden = true;
-    const trackText = { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[f.track];
+    const trackText = (f.targetIsDrone && f.track !== 'none' ? `${ENEMY_DRONE_NAME.toUpperCase()} ` : '') + { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[f.track];
     const rangeText = f.trackRange !== null && f.track !== 'none' ? ` · ${(f.trackRange / 1000).toFixed(1)} km` : '';
     this.sensorLine.textContent = `RDR ${f.radarOn ? 'ON' : 'OFF'} · ${trackText}${rangeText}${f.mrmInRange ? ' · MRM RNG' : ''}`;
     this.sensorLine.classList.toggle('shoot', f.mrmInRange);
     this.spike.hidden = !f.spiked;
+    // Launch zone bar: bottom = 0 km, top = 1.3 x Rmax; NEZ thick, Rmax thin, caret at the target's range.
+    const z = f.zone;
+    this.zone.hidden = !z;
+    if (z) {
+      const top = z.rmax * 1.3;
+      const pct = (m: number) => `${Math.max(0, Math.min(100, (m / top) * 100))}%`;
+      const [rmaxBand, nezBand, caret] = Array.from(this.zone.children) as HTMLElement[];
+      rmaxBand!.style.bottom = '0';
+      rmaxBand!.style.height = pct(z.rmax);
+      nezBand!.style.bottom = '0';
+      nezBand!.style.height = pct(z.nez);
+      caret!.style.bottom = pct(z.range);
+      this.zone.classList.toggle('in-nez', z.range <= z.nez);
+    }
     if (f.drones) {
       this.wingLine.hidden = false;
       this.wingLine.textContent = f.drones.alive > 0 ? `${DRONE_NAME.toUpperCase()} ×${f.drones.alive} · ${f.drones.order.toUpperCase()} · ${f.drones.weaponsFree ? 'WPN FREE' : 'WPN HOLD'}` : `${DRONE_NAME.toUpperCase()} LOST`;

@@ -10,6 +10,7 @@ export const AIRCRAFT = {
   ronin: { name: 'Ronin', role: 'Agile "knife fighter" with thrust vectoring' },
   harrow: { name: 'Harrow', role: '"Brawler": heavy jamming, forces the merge' },
   wisp: { name: 'Wisp', role: 'Loyal-wingman drone: flies your orders, shares what it sees' },
+  shrike: { name: 'Shrike', role: "The Ronin's wingman drone: fast, fragile, comes for you when the Ronin is threatened" },
 } as const;
 
 export type AircraftId = keyof typeof AIRCRAFT;
@@ -18,3 +19,4 @@ export type AircraftId = keyof typeof AIRCRAFT;
 export const PLAYER_JET = AIRCRAFT.warden.name;
 export const ENEMY_JET = AIRCRAFT.ronin.name;
 export const DRONE_NAME = AIRCRAFT.wisp.name;
+export const ENEMY_DRONE_NAME = AIRCRAFT.shrike.name;

@@ -8,13 +8,13 @@ import { isConscious, visionOf } from './flight/pilot';
 import { WARDEN, initialState, RONIN, makeState, pathAttitude, step, type FlightState } from './flight/model';
 import { Bot, BOT_SKILLS, steerNose } from './sim/bot';
 import { ENEMY_JET, PLAYER_JET } from './content/aircraft';
-import { createDuel, entity, pilotContext, stepDuel, type Duel, type DuelEvent } from './sim/duel';
+import { createDuel, enemiesOf, entity, pilotContext, stepDuel, type Duel, type DuelEvent } from './sim/duel';
 import type { Side } from './sim/missile';
 import { PeerLink } from './net/peer';
 import { applySnapshot, snapshotOf } from './net/protocol';
-import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
+import { hasLock, isAlive, makeFighter, type Command, type Fighter } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
-import { MRM } from './sim/missile';
+import { launchZone } from './sim/missile';
 import { situationPicture, type SituationItem } from './ui/situation';
 import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './sim/sensors';
 import { FrameGovernor } from './render/governor';
@@ -65,6 +65,9 @@ const bogeyDir = { x: 0, y: 0, z: -1 };
 
 // Duel: the player (side a, Warden) against an AI-flown Ronin (side b). Both run through the same stepDuel
 // as the headless tests, so what the tests prove is what the game plays.
+/** Enemy drones by difficulty (stage 2): the Ronin brings its own wingmen from Rookie up. */
+const ENEMY_DRONES = { trainee: 0, rookie: 1, veteran: 2, ace: 2 } as const;
+
 let duel: Duel = newDuel(1);
 let ai = new Bot(1);
 // Peer-to-peer Duel (FR-14): 'ai' = against the bot; 'host' runs the fight for a friend (who flies the Ronin);
@@ -91,7 +94,7 @@ function newP2PDuel(): Duel {
 
 function newDuel(seed: number): Duel {
   const start = initialState();
-  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), { dronesA: 2 });
+  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), { dronesA: 2, dronesB: ENEMY_DRONES[save.settings.difficulty] });
 }
 
 /** Puts the enemy 20 km ahead, coming head-on: far enough that the fight starts with finding him (FR-05). */
@@ -342,6 +345,11 @@ function frame(now: number): void {
         player.droneOrder = undefined;
         player.droneWeaponsFree = undefined;
         for (const e of duel.events) {
+          if (e.type === 'drone-down') {
+            const dr = duel.drones.find((x) => x.id === e.id);
+            if (dr) world.explode(dr.f.state);
+            if (e.side !== my) scoredHit = true;
+          }
           if (e.type === 'gun-hit' || e.type === 'missile-hit') {
             if (e.by === my) scoredHit = true;
             else tookHit = true;
@@ -376,14 +384,17 @@ function frame(now: number): void {
   world.setBogey(duel[op].state);
   world.setMissiles(duel.missiles);
   world.setFlares(duel.flares);
-  world.setDrones(duel.drones.map((dr) => (entity(duel, dr.id) ? dr.f.state : null)));
+  world.setDrones(duel.drones.map((dr) => (entity(duel, dr.id) ? { state: dr.f.state, enemy: dr.side !== my } : null)));
   world.tickEffects(dt);
 
   // The head is separate from the airframe: padlock chases the bogey, free look offsets it by hand.
   const padlockOn = controls.padlock && flying;
   // You can only look at what you have found: padlock needs a track, and aims at the estimate.
+  // The player's current target: the enemy jet or one of its drones, whichever the sensors hold best.
+  const tgt = entity(duel, duel[my].targetId) ?? duel[op];
+  const tgtAlive = tgt.health > 0 && !tgt.state.crashed;
   const level = trackLevel(duel[my].track);
-  const known = duel[op].health > 0 && (level === 'tracked' || level === 'weapons');
+  const known = tgtAlive && (level === 'tracked' || level === 'weapons');
   const toBogey = padlockOn && known ? anglesToward(directionInBody(flight, world.directionTo(duel[my].track.pos))) : null;
   const moved = updateHead(head, { padlock: toBogey, look: controls.takeLook(), looking: controls.looking }, dt);
   // In VR the headset is the head: the head group stays centred and the headset pose turns the camera.
@@ -403,7 +414,7 @@ function frame(now: number): void {
   const h = window.innerHeight;
   const est = known ? world.pointOnScreen(duel[my].track.pos, w, h) : null;
   const bogey = est ? { x: est.x, y: est.y, dist: est.dist } : null;
-  const vague = duel[op].health > 0 && level === 'suspected' ? world.pointOnScreen(duel[my].track.pos, w, h, trackErrorRadius(duel[my].track, 1000)) : null;
+  const vague = tgtAlive && level === 'suspected' ? world.pointOnScreen(duel[my].track.pos, w, h, trackErrorRadius(duel[my].track, 1000)) : null;
   if (vague) vague.radiusPx = world.pointOnScreen(duel[my].track.pos, w, h, trackErrorRadius(duel[my].track, vague.dist))?.radiusPx ?? 40;
   const inGunRange = bogey !== null && bogey.dist < GUN.range * 1.6;
   hud.update(
@@ -411,10 +422,10 @@ function frame(now: number): void {
       flight,
       throttle: controls.state.throttle,
       assist: save.settings.assist,
-      bogey: bogey && { ...bogey, health: duel[op].health },
+      bogey: bogey && { ...bogey, health: tgt.health },
       fpm: world.pathOnScreen(w, h),
       padlock: padlockStatus,
-      pipper: inGunRange ? world.dirOnScreen(pipperDirection(flight, duel[op].state), w, h) : null,
+      pipper: inGunRange ? world.dirOnScreen(pipperDirection(flight, tgt.state), w, h) : null,
       health: duel[my].health,
       ammo: duel[my].ammo,
       missiles: duel[my].missiles,
@@ -423,26 +434,28 @@ function frame(now: number): void {
       radarMissiles: duel[my].radarMissiles,
       trackRange: level !== 'none' ? Math.hypot(duel[my].track.pos.x - flight.x, duel[my].track.pos.y - flight.y, duel[my].track.pos.z - flight.z) : null,
       mrmInRange:
-        duel[op].health > 0 &&
+        tgtAlive &&
         duel[my].radarOn &&
         level === 'weapons' &&
         duel[my].radarMissiles > 0 &&
-        Math.hypot(duel[my].track.pos.x - flight.x, duel[my].track.pos.y - flight.y, duel[my].track.pos.z - flight.z) <= MRM.maxRange,
+        Math.hypot(duel[my].track.pos.x - flight.x, duel[my].track.pos.y - flight.y, duel[my].track.pos.z - flight.z) <= launchZone(flight, duel[my].track.pos, duel[my].track.vel).rmax,
       seeker: hasLock(duel[my]) ? 'locked' : duel[my].lockTime > 0 ? 'tracking' : 'none',
       missileWarning: flying && pilotContext(duel, my).incoming.length > 0,
       scoredHit,
       tookHit,
       vision: visionOf(duel[my].body),
       aim: save.settings.mouseAim && flying ? world.dirOnScreen(aimDirOf(), w, h) : null,
-      threatArrow: flying && duel[op].health > 0 && level !== 'none' ? world.edgeArrow(world.directionTo(duel[my].track.pos), w, h) : null,
+      threatArrow: flying && tgtAlive && level !== 'none' ? world.edgeArrow(world.directionTo(duel[my].track.pos), w, h) : null,
       contact: vague ? { x: vague.x, y: vague.y, radiusPx: vague.radiusPx } : null,
-      track: duel[op].health > 0 ? level : 'none',
+      track: tgtAlive ? level : 'none',
+      targetIsDrone: duel[my].targetId !== op,
+      zone: tgtAlive && level !== 'none' && duel[my].radarMissiles > 0 ? launchZone(flight, duel[my].track.pos, duel[my].track.vel) : null,
       radarOn: duel[my].radarOn,
       spiked: flying && !!pilotContext(duel, my).spiked,
       drones: flying && duel.drones.some((dr) => dr.side === my)
         ? {
-            marks: duel.drones.map((dr) => (entity(duel, dr.id) ? world.pointOnScreen(dr.f.state, w, h) : null)),
-            alive: duel.drones.filter((dr) => entity(duel, dr.id)).length,
+            marks: duel.drones.filter((dr) => dr.side === my).map((dr) => (entity(duel, dr.id) ? world.pointOnScreen(dr.f.state, w, h) : null)),
+            alive: duel.drones.filter((dr) => dr.side === my && entity(duel, dr.id)).length,
             order: duel.orders[my].order,
             weaponsFree: duel.orders[my].weaponsFree,
           }
@@ -453,7 +466,12 @@ function frame(now: number): void {
   // The cockpit's large display and moving stick and throttle (stage 1c cockpit).
   const me = duel[my];
   const items: SituationItem[] = [];
-  if (duel[op].health > 0 && level !== 'none') items.push({ kind: 'enemy', pos: me.track.pos, level });
+  // Every enemy contact the sensors hold (the jet and its drones), not just the current target.
+  for (const id of enemiesOf(duel, my)) {
+    const tr = id === me.targetId ? me.track : me.tracks[id];
+    const lv = tr ? trackLevel(tr) : 'none';
+    if (tr && lv !== 'none') items.push({ kind: 'enemy', pos: tr.pos, level: lv });
+  }
   for (const dr of duel.drones) if (dr.side === my && entity(duel, dr.id)) items.push({ kind: 'drone', pos: dr.f.state });
   for (const m of duel.missiles) if (!m.done) items.push({ kind: m.owner === my ? 'missile-out' : 'missile-in', pos: m });
   const vis = visionOf(me.body);
@@ -472,8 +490,8 @@ function frame(now: number): void {
       flr: me.flares,
       chf: me.chaff,
       radarOn: me.radarOn,
-      track: { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[duel[op].health > 0 ? level : 'none'],
-      rangeKm: level !== 'none' && duel[op].health > 0 ? Math.hypot(me.track.pos.x - flight.x, me.track.pos.y - flight.y, me.track.pos.z - flight.z) / 1000 : null,
+      track: { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[tgtAlive ? level : 'none'],
+      rangeKm: level !== 'none' && tgtAlive ? Math.hypot(me.track.pos.x - flight.x, me.track.pos.y - flight.y, me.track.pos.z - flight.z) / 1000 : null,
       wingmen: duel.drones.some((dr) => dr.side === my) ? `${duel.drones.filter((dr) => dr.side === my && entity(duel, dr.id)).length} WISP ${duel.orders[my].order.toUpperCase()} ${duel.orders[my].weaponsFree ? 'FREE' : 'HOLD'}` : null,
       picture: situationPicture(flight, items, 40000),
       pictureRangeKm: 40,
@@ -481,15 +499,15 @@ function frame(now: number): void {
     },
     dt,
   );
-  if (xr.presenting) updateXrHud(flight, level, inGunRange, scoredHit, tookHit, dt);
+  if (xr.presenting) updateXrHud(flight, tgt, level, inGunRange, scoredHit, tookHit, dt);
   world.render();
 }
 
 /** The VR helmet display, target marker, controller buzz and vision fade (VR mode). */
-function updateXrHud(flight: FlightState, level: ReturnType<typeof trackLevel>, inGunRange: boolean, scoredHit: boolean, tookHit: boolean, dt: number): void {
+function updateXrHud(flight: FlightState, tgt: Fighter, level: ReturnType<typeof trackLevel>, inGunRange: boolean, scoredHit: boolean, tookHit: boolean, dt: number): void {
   const me = duel[my];
   const ctx = pilotContext(duel, my);
-  const alive = duel[op].health > 0;
+  const alive = tgt.health > 0 && !tgt.state.crashed;
   const range = Math.hypot(me.track.pos.x - flight.x, me.track.pos.y - flight.y, me.track.pos.z - flight.z);
   const seeker = hasLock(me) ? 'locked' : me.lockTime > 0 ? 'tracking' : 'none';
   if (seeker === 'locked' && lastSeeker !== 'locked') xr.pulse('right', 0.3, 40);
@@ -516,14 +534,15 @@ function updateXrHud(flight: FlightState, level: ReturnType<typeof trackLevel>, 
       track: { none: 'NO CONTACT', suspected: 'SUSP', tracked: 'TRK', weapons: 'WPN' }[shown ? level : 'none'],
       rangeKm: shown ? range / 1000 : null,
       seeker,
-      mrmInRange: alive && me.radarOn && level === 'weapons' && me.radarMissiles > 0 && range <= MRM.maxRange,
+      mrmInRange: alive && me.radarOn && level === 'weapons' && me.radarMissiles > 0 && range <= launchZone(flight, me.track.pos, me.track.vel).rmax,
+      inNez: alive && me.radarOn && level === 'weapons' && me.radarMissiles > 0 && range <= launchZone(flight, me.track.pos, me.track.vel).nez,
       alert: !flying ? null : ctx.incoming.length > 0 ? 'MISSILE' : flight.stalled ? 'STALL' : vis.warning ? 'G-LOC RISK' : ctx.spiked ? 'SPIKE' : null,
       hit: scoredHit,
       wingmen: duel.drones.some((dr) => dr.side === my) ? `${duel.drones.filter((dr) => dr.side === my && entity(duel, dr.id)).length} WISP ${duel.orders[my].order.toUpperCase()} ${duel.orders[my].weaponsFree ? 'FREE' : 'HOLD'}` : null,
       grabbing: !!xrNow?.grabbing,
       result: flying ? null : xrResult ?? { title: 'SIXTH SKY', win: true, hint: 'A: DUEL    B: LEAVE VR' },
       marker: shown ? { dir: world.directionTo(me.track.pos), level, spreadRad: trackErrorRadius(me.track, range) / Math.max(range, 1) } : null,
-      pipper: inGunRange && flying ? pipperDirection(flight, duel[op].state) : null,
+      pipper: inGunRange && flying ? pipperDirection(flight, tgt.state) : null,
       vision: save.settings.reducedMotion ? { grey: vis.grey * 0.5, black: vis.black, red: vis.red * 0.5 } : { grey: vis.grey, black: vis.black, red: vis.red },
     },
     dt,

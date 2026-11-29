@@ -38,6 +38,13 @@ body.in-flight #hud { display: block; }
 .hud-left, .hud-right { position: absolute; top: 50%; transform: translateY(-50%); padding: 6px 10px; border: 1px solid var(--hud); }
 .hud-left { left: calc(50% - 220px); }
 .hud-right { right: calc(50% - 220px); text-align: right; }
+/* Radar missile launch zone: thin band to Rmax, thick band for the no-escape zone, caret at the target's range. */
+#hud-zone { position: absolute; top: 50%; transform: translateY(-50%); right: calc(50% - 134px); width: 18px; height: 90px; border-left: 1px solid var(--hud); }
+#hud-zone .zone-rmax { position: absolute; left: 3px; width: 4px; background: var(--hud); opacity: 0.6; }
+#hud-zone .zone-nez { position: absolute; left: 2px; width: 8px; background: var(--hud); }
+#hud-zone .zone-caret { position: absolute; left: -2px; width: 16px; height: 2px; background: #ffffff; box-shadow: 0 0 4px var(--hud); }
+#hud-zone .zone-label { position: absolute; bottom: -16px; left: -6px; font-size: 0.65rem; }
+#hud-zone.in-nez .zone-caret { background: #ff6a5a; }
 .hud-top { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--hud); }
 .hud-bottom { position: absolute; top: 70%; left: 50%; transform: translateX(-50%); }
 #hud-box { position: absolute; left: 0; top: 0; width: 36px; height: 36px; border: 2px solid var(--hud); }
@@ -46,6 +53,7 @@ body.in-flight #hud { display: block; }
   #hud { font-size: 15px; }
   .hud-left { left: 12%; }
   .hud-right { right: 12%; }
+  #hud-zone { right: calc(12% + 86px); }
 }
 
 /* G effects */

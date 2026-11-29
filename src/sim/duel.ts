@@ -88,13 +88,16 @@ export const teamOf = (id: string): Side => (id.startsWith('a') ? 'a' : 'b');
 export interface DuelOptions {
   /** Drone wingmen for side `a` (the player in the Duel). */
   dronesA?: number;
+  /** Drone wingmen for side `b` (the enemy's own drones, stage 2). */
+  dronesB?: number;
 }
 
 export function createDuel(seed: number, a: Fighter, b: Fighter, opts: DuelOptions = {}): Duel {
   a.targetId = 'b';
   b.targetId = 'a';
   const drones: Drone[] = [];
-  for (let i = 1; i <= (opts.dronesA ?? 0); i++) drones.push({ id: `a${i}`, side: 'a', slot: i, f: makeDrone(a.state, i) });
+  for (let i = 1; i <= (opts.dronesA ?? 0); i++) drones.push({ id: `a${i}`, side: 'a', slot: i, f: makeDrone(a.state, i, 'b') });
+  for (let i = 1; i <= (opts.dronesB ?? 0); i++) drones.push({ id: `b${i}`, side: 'b', slot: i, f: makeDrone(b.state, i, 'a') });
   return {
     t: 0,
     a,
@@ -113,7 +116,7 @@ export function createDuel(seed: number, a: Fighter, b: Fighter, opts: DuelOptio
 }
 
 /** A Wisp drone starting in formation beside its leader. */
-function makeDrone(leader: FlightState, slot: number): Fighter {
+function makeDrone(leader: FlightState, slot: number, foe: Side): Fighter {
   const side = slot % 2 === 1 ? 1 : -1; // odd slots on the right
   const rank = Math.ceil(slot / 2);
   const right = { x: -leader.fz, z: leader.fx };
@@ -129,7 +132,7 @@ function makeDrone(leader: FlightState, slot: number): Fighter {
   f.radarMissiles = 0;
   f.flares = 12;
   f.chaff = 12;
-  f.targetId = 'b';
+  f.targetId = foe;
   return f;
 }
 
@@ -329,17 +332,20 @@ export function stepDuel(d: Duel, cmdA: Command, cmdB: Command, dt: number): voi
     if (side === 'b' || d.drones.some((dr) => dr.side !== side)) me.targetId = chooseTarget(d, me, side);
     me.track = me.tracks[me.targetId] ?? emptyTrack();
   }
+  // Drones track every enemy and go for their leader's target (or the enemy jet when the leader has none).
   for (const dr of liveDrones) {
-    dr.f.tracks.b = updateOn(dr.f, 'b', d, dt);
-    dr.f.track = dr.f.tracks.b;
+    for (const id of enemiesOf(d, dr.side)) dr.f.tracks[id] = updateOn(dr.f, id, d, dt);
+    const leaderTarget = d[dr.side].targetId;
+    dr.f.targetId = entity(d, leaderTarget) ? leaderTarget : other(dr.side);
+    dr.f.track = dr.f.tracks[dr.f.targetId] ?? emptyTrack();
   }
-  // Datalink (FR-05): a drone that holds the enemy jet better than its leader shares that track.
+  // Datalink (FR-05): a drone that holds its leader's target better than the leader shares that track.
   for (const dr of liveDrones) {
     const leader = d[dr.side];
-    const t = dr.f.tracks.b;
-    if (dr.side === 'a' && leader.targetId === 'b' && t && t.quality * 0.95 > leader.track.quality) {
+    const t = dr.f.tracks[leader.targetId];
+    if (t && t.quality * 0.95 > leader.track.quality) {
       leader.track = { ...t, quality: t.quality * 0.95, by: { ...t.by, datalink: true } };
-      leader.tracks.b = leader.track;
+      leader.tracks[leader.targetId] = leader.track;
     }
   }
 
@@ -399,7 +405,7 @@ export function runDuel(cfg: DuelConfig & DuelOptions): DuelResult {
   const dt = cfg.dt ?? 1 / 60;
   const maxTime = cfg.maxTime ?? 120;
   const fighter = (s: DuelSide): Fighter => ({ ...makeFighter(s.state, s.airframe), missiles: s.missiles ?? MISSILE.perJet });
-  const d = createDuel(cfg.seed, fighter(cfg.a), fighter(cfg.b), { dronesA: cfg.dronesA });
+  const d = createDuel(cfg.seed, fighter(cfg.a), fighter(cfg.b), { dronesA: cfg.dronesA, dronesB: cfg.dronesB });
   while (d.t < maxTime) {
     const ca = cfg.a.pilot.decide(d.a, entity(d, d.a.targetId) ?? d.b, dt, pilotContext(d, 'a'));
     const cb = cfg.b.pilot.decide(d.b, entity(d, d.b.targetId) ?? d.a, dt, pilotContext(d, 'b'));
