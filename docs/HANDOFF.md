@@ -19,7 +19,7 @@ Read this first, then `CLAUDE.md` (rules) and `docs/PRD.md` (design, requirement
 
 ## 1b. Versions
 
-Every pull request that reaches `main` bumps the minor version (`npm version minor --no-git-tag-version`) and adds a `CHANGELOG.md` entry; CI fails a PR that does not raise the version. The menu shows the running version, so the owner can check which features are deployed. Current: **0.9.0**.
+Every pull request that reaches `main` bumps the minor version (`npm version minor --no-git-tag-version`) and adds a `CHANGELOG.md` entry; CI fails a PR that does not raise the version. The menu shows the running version, so the owner can check which features are deployed. Current: **0.10.0**.
 
 ## 2. Run it
 
@@ -55,6 +55,7 @@ node e2e/perf-probe.mjs "" 10   # frame times, draw calls, triangles, dynamic sc
 | `src/sim/bot.ts` | AI pilot: modes recover / evade / defend / pursue / lag / lead, chosen every `reaction` s from the geometry; steering = roll into the lift plane + G feed-forward + correction; closure-rate throttle; gun inside a cone; missile with a lock from behind the target's wing line; missile defence = run, then break about 1.3 s before impact (`evadePlan`); manages its own G (eases off before blackout) and starts pull-outs from the height a sustainable-G pull-out needs (`pullOutHeight`) | Same inputs as a player. All state in `memory`, randomness from its own seeded `Rng` |
 | `src/sim/duel.ts` | `createDuel` / `stepDuel`: the whole fight per fixed step (seeker locks, launches, guns, missiles, kills, `events`, `result`); `runDuel` headless; `pilotContext`; `straightFlier`; `DUEL_STARTS` | The game loop in `main.ts` uses the same `stepDuel`, so tests cover what the player plays |
 | `src/render/world.ts` | three.js `WebGLRenderer`; `setBogey` places the AI jet from its flight state; `setMissiles` (mesh pool), `explode`, `dirOnScreen` (pipper); islands and clouds are batched into 3 merged meshes; `setQuality` / `setRenderScale` set the pixel ratio; `stats()` for the probe; scene graph is `airframe` (follows the jet; cockpit meshes live here) > `head` (turned by `setHead`) > camera; `pathOnScreen` gives the flight-path marker, `bogeyDirection` feeds padlock; sea that follows the player, seeded islands and clouds, cockpit meshes parented to the camera, one orbiting "bogey" (scenery only) | Generic tailless delta shape, deliberately not a copy of a real jet |
+| `tests/launch-zone.test.ts` | Calibrates the HUD launch zone against the real radar missile | Re-run after any missile tuning |
 | `src/render/xr.ts`, `src/ui/xrpad.ts` | VR mode: headset session, VR helmet display, target marker, controller mapping | FR-16; see stage 1c item 7 |
 | `e2e/vr.mjs` | Playwright + IWER (emulated Quest 2): enters VR, checks throttle, roll, radar and gun from the controllers, leaves VR | `IWER_JS` can point at another copy of `iwer.min.js` |
 | `src/render/cockpit.ts`, `src/ui/situation.ts` | The Warden's cockpit and its large display; the heading-up tactical picture maths | Generic design; see stage 1c item 5 |
@@ -110,6 +111,17 @@ PRD scope: Warden vs Ronin, sensors and stealth, weapons, first drone orders, pe
 5. ~~Final-quality cockpit for the Warden~~ **Done (0.6.0):** `src/render/cockpit.ts` (`Cockpit`: glare shield, panel, tub, consoles, canopy bow and hoop, headrest, moving stick and throttle; a large display as a 768x240 canvas texture redrawn ~7 times a second with tactical situation / stores / flight pages) fed by `main.ts` each frame; the tactical picture maths is pure (`src/ui/situation.ts`, tested). Generic shapes. Next steps for art: real modelled assets (glTF), lighting, cockpit textures.
 6. Ask the owner to run the 1b real-phone checks (frame rate, touch playtest) alongside.
 7. **VR mode (FR-16), early, done in 0.7.0:** `XrView` (`src/render/xr.ts`) starts an `immersive-vr` session on `renderer.xr` with a `local` reference space (origin = the pilot's eye), fixed foveation, 0.8 framebuffer scale on low quality; the headset pose drives the camera under the `head` group (kept centred in VR: no padlock, shake or sag). Its own HUD: a canvas panel fixed in the cockpit, a target sprite and gun pipper at 400 m (constant angular size, drawn over everything), and a fade sphere on the camera for grey-out / blackout. `XrPadReader` (`src/ui/xrpad.ts`, pure, tested) maps the `xr-standard` controllers; `Controls.xr` feeds them into the normal input. The game loop now runs on `renderer.setAnimationLoop` (needed inside a session). `e2e/vr.mjs` drives a session with Meta's IWER emulator (`iwer` dev dependency). **0.8.0, grab the stick:** holding the right grip flies by the controller's tilt relative to its angle at the grab (`grabDeflection`, orientation from the grip space in the reference space); the right thumbstick is then throttle plus a left/right flick selector for drone orders; right-hand countermeasures moved to the thumbstick click. **0.9.0:** a long press of right B (`LONG_PRESS_S` 0.5 s) switches the radar; a tap launches the radar missile on release. **Not done:** controller models, a VR menu (the menu is still the 2D page; pairing for a friend's duel happens before entering VR), a comfort horizon line.
+
+## 5c. Stage 2 backlog (PRD stage 1d "Alpha"), started 2026-11-29 at the owner's request
+
+Scope from the PRD: all 4 hero jets, drone families, Skirmish and Squadron Clash with bots, Academy, first campaign arc, save QR transfer. Shipped as parts, one PR each:
+
+1. ~~Enemy drones + radar missile launch zone~~ **Done (0.10.0):** `createDuel(..., { dronesB })` gives side b its own drones (`b1`, `b2`; ENEMY_DRONES by difficulty in `main.ts`; named Shrike in `src/content/aircraft.ts`). Drones on both sides track every enemy, go for their leader's target and share it by datalink (`src/sim/duel.ts`, `src/sim/drone.ts`). The player's target is `duel[my].targetId` (best track, sticky): `main.ts` uses `tgt` for the box, pipper, health and zone. `launchZone()` in `src/sim/missile.ts` (Rmax / NEZ by closing speed and own speed), calibrated against the real missile in `tests/launch-zone.test.ts`; HUD bar `#hud-zone`. Not done: a key to cycle targets by hand; the bot does not yet give its drones orders (they stay on screen + weapons free).
+2. Skirmish mode: you and your drones against a bot squadron (2–3 jets with drones), offline. Needs more than one enemy jet in the sim.
+3. Academy: short guided lessons (flight, padlock, BVR and the launch zone, missile defence, drone orders).
+4. More hero jets to fly (Monolith, Harrow) with their own numbers and sensors.
+5. Save transfer by QR code (FR-24).
+6. First campaign arc (8 missions).
 
 ## 6. Known issues and gaps
 

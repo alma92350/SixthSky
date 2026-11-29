@@ -30,6 +30,8 @@ export interface XrHudInfo {
   rangeKm: number | null;
   seeker: 'none' | 'tracking' | 'locked';
   mrmInRange: boolean;
+  /** Inside the no-escape zone (the target cannot outrun a radar missile from here). */
+  inNez: boolean;
   alert: string | null;
   hit: boolean;
   /** Drone wingmen line ("2 WISP ATTACK FREE"), null without drones. */
@@ -242,7 +244,7 @@ export class XrView {
     text('FT', HUD_W - 40, 102, 26, GREEN, 'right');
     text(i.radarOn ? 'RDR ON' : 'RDR OFF', HUD_W - 40, 160, 30, GREEN, 'right');
     text(i.rangeKm !== null ? `${i.track} ${i.rangeKm.toFixed(1)} KM` : i.track, HUD_W - 40, 205, 30, GREEN, 'right');
-    if (i.mrmInRange) text('MRM RNG', HUD_W - 40, 245, 30, GREEN, 'right');
+    if (i.mrmInRange) text(i.inNez ? 'MRM NEZ' : 'MRM RNG', HUD_W - 40, 245, 30, GREEN, 'right');
     // Centre: the alert, then the seeker.
     if (i.alert) text(i.alert, HUD_W / 2, 60, 46, i.alert === 'SPIKE' ? '#ffd166' : RED, 'center');
     if (i.seeker !== 'none') text(i.seeker === 'locked' ? 'LOCK' : 'SEEK', HUD_W / 2, 120, 34, i.seeker === 'locked' ? RED : GREEN, 'center');

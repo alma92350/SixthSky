@@ -3,6 +3,14 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.10.0 — 2026-11-29
+
+Stage 2 (alpha content), part 1: enemy drones and the missile launch zone.
+
+- **The Ronin has drones now: Shrikes.** One at Rookie, two at Veteran and Ace (none at Trainee). They screen the Ronin and come for you when you get close to it; they track you, share what they see, and shoot. You can shoot them down; the fight ends when one of the two jets goes down.
+- **Your target is whichever enemy your sensors hold best**: the Ronin or a Shrike (the sensor line says SHRIKE when it is a drone). Your Wisps go for your target too. All enemy contacts show on the cockpit's tactical display.
+- **Launch zone bar** (left of the altitude box): how far your radar missile reaches against the current target. Thin band = maximum range against a target that flies straight; thick band = no escape, even if he turns and runs; the caret is his range (red inside the no-escape zone). It is measured from the real missile: much longer head-on than against a fleeing jet. MRM RNG now follows that range; the VR helmet display shows MRM NEZ inside the no-escape zone.
+
 ## 0.9.0 — 2026-11-29
 
 VR: the radar on the right hand too.

@@ -59,6 +59,25 @@ export const MRM = {
   notchChance: 0.3, // one roll per missile, the first time its active seeker sees the target notching
 };
 
+/**
+ * Radar missile launch zone against a target (stage 2 HUD graphic). Calibrated by flying the real missile
+ * (tests/launch-zone.test.ts): `rmax` is the furthest shot that hits a target that keeps flying straight,
+ * `nez` (no-escape zone) the furthest that still hits one turning away at full throttle. Both grow with the
+ * target's speed toward the shooter (head-on shots reach much further than shots at a fleeing jet) and with
+ * the shooter's own speed (the missile starts with it). Kept a little short of the measured edge.
+ */
+export function launchZone(shooter: FlightState, targetPos: V3, targetVel: V3): { rmax: number; nez: number; range: number } {
+  const rel = sub(targetPos, positionOf(shooter));
+  const range = len(rel);
+  const los = range > 1 ? scale(rel, 1 / range) : noseOf(shooter);
+  const closing = -(targetVel.x * los.x + targetVel.y * los.y + targetVel.z * los.z); // + when he comes at me
+  const own = (shooter.speed - 250) * 20;
+  const rmaxRaw = 16000 + closing * (closing > 0 ? 110 : 24) + own;
+  const rmax = Math.max(MRM.minRange, Math.min(MRM.maxRange, rmaxRaw * 0.95));
+  const nez = Math.max(MRM.minRange, Math.min(rmax * 0.85, (10000 + Math.max(0, closing) * 34 + own) * 0.85));
+  return { rmax, nez, range };
+}
+
 export type Side = 'a' | 'b';
 export type MissileKind = 'ir' | 'radar';
 

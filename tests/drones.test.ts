@@ -76,3 +76,54 @@ describe('drone wingmen', () => {
     expect(run()).toEqual(run());
   });
 });
+
+describe('enemy drones (stage 2)', () => {
+  const both = (range: number, dronesB: number): Duel =>
+    createDuel(2, makeFighter(makeState({ z: range / 2, speed: 250 }), WARDEN, WARDEN_SENSORS), makeFighter(makeState({ x: 300, z: -range / 2, heading: Math.PI, speed: 250 }), RONIN, RONIN_SENSORS), { dronesA: 2, dronesB });
+
+  it('the enemy brings its own drones, which count as enemies and target the player', () => {
+    const d = both(30000, 2);
+    expect(d.drones.map((x) => x.id)).toEqual(['a1', 'a2', 'b1', 'b2']);
+    expect(d.drones.filter((x) => x.side === 'b').every((x) => x.f.targetId === 'a')).toBe(true);
+    stepDuel(d, cruise(), cruise(), DT);
+    expect(['b', 'b1', 'b2'].every((id) => id in d.a.tracks)).toBe(true);
+  });
+
+  it('an enemy drone sent to attack goes after the player and can shoot', () => {
+    const d = both(9000, 1);
+    let closest = Infinity;
+    let fired = false;
+    while (!d.result && d.t < 90) {
+      stepDuel(d, cruise({ radar: true }), cruise({ droneOrder: d.t === 0 ? 'attack' : undefined, radar: true }), DT);
+      const b1 = entity(d, 'b1');
+      if (b1) closest = Math.min(closest, dist(b1.state, d.a.state));
+      if (d.events.some((e) => (e.type === 'gun-hit' || e.type === 'missile-hit') && e.by === 'b')) fired = true;
+    }
+    expect(closest).toBeLessThan(2000);
+    expect(fired).toBe(true);
+  });
+
+  it('the player can shoot an enemy drone down without ending the fight', () => {
+    const d = both(30000, 1);
+    // Park the enemy drone just ahead of the player's guns.
+    const b1 = d.drones.find((x) => x.id === 'b1')!;
+    b1.f.state = makeState({ x: 0, y: d.a.state.y, z: d.a.state.z - 400, heading: 0, speed: 230 });
+    b1.f.health = 1;
+    let down = false;
+    for (let i = 0; i < 30 * 5 && !down; i++) {
+      stepDuel(d, cruise({ fire: true, radar: true }), cruise(), DT);
+      if (d.events.some((e) => e.type === 'drone-down' && e.id === 'b1')) down = true;
+    }
+    expect(down).toBe(true);
+    expect(d.result).toBeNull();
+    expect(entity(d, 'b1')).toBeUndefined();
+  });
+
+  it('the player gets whichever enemy the sensors hold best as the target', () => {
+    const d = both(40000, 1);
+    // The enemy drone is close in front, the enemy jet far away.
+    d.drones.find((x) => x.id === 'b1')!.f.state = makeState({ x: 200, y: d.a.state.y, z: d.a.state.z - 4000, heading: Math.PI, speed: 230 });
+    for (let i = 0; i < 30 * 3; i++) stepDuel(d, cruise({ radar: true }), cruise(), DT);
+    expect(d.a.targetId).toBe('b1');
+  });
+});
