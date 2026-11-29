@@ -9,6 +9,7 @@ import { Bot } from './sim/bot';
 import { createDuel, pilotContext, stepDuel, type Duel } from './sim/duel';
 import { hasLock, isAlive, makeFighter, type Command } from './sim/fighter';
 import { GUN, pipperDirection } from './sim/gun';
+import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
 import { Hud, type PadlockStatus } from './ui/hud';
 import { Controls } from './ui/input';
@@ -26,7 +27,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
 const saves = new SaveStore();
 let save: SaveData = saves.load();
 
-const world = new World($<HTMLCanvasElement>('view'));
+const world = new World($<HTMLCanvasElement>('view'), save.settings.quality !== 'low');
+const governor = new FrameGovernor();
 const hud = new Hud();
 const padlockBtn = $('padlock');
 const audio = new CockpitAudio();
@@ -191,12 +193,20 @@ async function importSave(file: File): Promise<void> {
   renderMenu();
 }
 
+let lastFrameMs = 0;
+
 function frame(now: number): void {
+  lastFrameMs = now - last;
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   let scoredHit = false;
   let tookHit = false;
   if (flying && !paused) {
+    const scale = governor.sample(lastFrameMs);
+    if (scale !== null) {
+      world.setRenderScale(scale);
+      resize();
+    }
     const input = controls.update(dt, gyro.read());
     // The missile seeker follows the helmet when the pilot looks away from the nose (off-boresight shots).
     const cue = Math.abs(head.yaw) + Math.abs(head.pitch) > 0.05 ? lookDirection(duel.a.state, head) : undefined;
@@ -379,6 +389,9 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     });
   });
 }
+
+// Read-only numbers for e2e/perf-probe.mjs (no network, nothing leaves the device).
+(window as unknown as { __sixthskyStats?: () => unknown }).__sixthskyStats = () => ({ ...world.stats(), frameMs: lastFrameMs });
 
 applySettings();
 resize();
