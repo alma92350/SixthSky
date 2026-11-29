@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { HeadState } from '../flight/head';
 import { bodyBasis, type FlightState } from '../flight/model';
 
@@ -30,8 +31,12 @@ export class World {
   private readonly blast = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }));
   private blastAge = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  private qualityCap = 1.5;
+  private renderScale = 1;
+
+  /** `antialias` is fixed when the renderer is made: the low-quality setting turns it off at the next start. */
+  constructor(canvas: HTMLCanvasElement, antialias = true) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const sky = new THREE.Color(0x8fb8e0);
     this.scene.background = sky;
@@ -59,8 +64,18 @@ export class World {
 
   /** Graphics quality: caps the render resolution (low saves battery and heat on phones). */
   setQuality(q: 'low' | 'medium' | 'high'): void {
-    const cap = q === 'low' ? 1 : q === 'medium' ? 1.5 : 2;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap));
+    this.qualityCap = q === 'low' ? 1 : q === 'medium' ? 1.5 : 2;
+    this.applyPixelRatio();
+  }
+
+  /** Dynamic resolution from the frame governor (1 = full, lower when frames are too slow). */
+  setRenderScale(scale: number): void {
+    this.renderScale = scale;
+    this.applyPixelRatio();
+  }
+
+  private applyPixelRatio(): void {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.qualityCap) * this.renderScale);
   }
 
   resize(w: number, h: number): void {
@@ -114,6 +129,12 @@ export class World {
 
   render(): void {
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Read-only render numbers for the performance probe and the debug overlay. */
+  stats(): { calls: number; triangles: number; pixelRatio: number; renderScale: number } {
+    const r = this.renderer.info.render;
+    return { calls: r.calls, triangles: r.triangles, pixelRatio: this.renderer.getPixelRatio(), renderScale: this.renderScale };
   }
 
   /** Screen position (pixels) of the flight-path marker: where the jet is actually going. Null when behind the camera. */
@@ -173,39 +194,57 @@ export class World {
     return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, dist: this.bogeyPos.distanceTo(this.eye) };
   }
 
+  /**
+   * Islands, batched: every island's hill and beach are baked into two merged meshes (one per material),
+   * so 70 islands cost 2 draw calls instead of 140. The layout is seeded, so it is the same every visit.
+   */
   private addIslands(): void {
     const rock = new THREE.MeshLambertMaterial({ color: 0x5d6b4a, flatShading: true });
     const sand = new THREE.MeshLambertMaterial({ color: 0xc9b98a, flatShading: true });
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const hills: THREE.BufferGeometry[] = [];
+    const beaches: THREE.BufferGeometry[] = [];
+    const place = new THREE.Matrix4();
+    const local = new THREE.Matrix4();
     for (let i = 0; i < 70; i++) {
-      const g = new THREE.Group();
       const size = 400 + rnd() * 2600;
-      const hill = new THREE.Mesh(new THREE.ConeGeometry(size, size * (0.25 + rnd() * 0.5), 7), rock);
-      hill.position.y = (hill.geometry as THREE.ConeGeometry).parameters.height / 2;
-      const beach = new THREE.Mesh(new THREE.CylinderGeometry(size * 1.15, size * 1.2, 8, 9), sand);
-      g.add(beach, hill);
-      g.position.set((rnd() - 0.5) * 90000, 0, (rnd() - 0.5) * 90000);
-      g.rotation.y = rnd() * Math.PI;
-      this.scene.add(g);
+      const height = size * (0.25 + rnd() * 0.5);
+      const hill = new THREE.ConeGeometry(size, height, 7).applyMatrix4(local.makeTranslation(0, height / 2, 0));
+      const beach = new THREE.CylinderGeometry(size * 1.15, size * 1.2, 8, 9);
+      const x = (rnd() - 0.5) * 90000;
+      const z = (rnd() - 0.5) * 90000;
+      place.makeRotationY(rnd() * Math.PI).setPosition(x, 0, z);
+      hills.push(hill.applyMatrix4(place));
+      beaches.push(beach.applyMatrix4(place));
     }
+    this.scene.add(new THREE.Mesh(mergeGeometries(hills), rock), new THREE.Mesh(mergeGeometries(beaches), sand));
+    hills.concat(beaches).forEach((g) => g.dispose());
   }
 
+  /** Clouds, batched the same way: 240 puffs in one draw call. */
   private addClouds(): void {
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, flatShading: true });
     let seed = 99;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const puffs: THREE.BufferGeometry[] = [];
+    const m = new THREE.Matrix4();
+    const s = new THREE.Matrix4();
     for (let i = 0; i < 60; i++) {
-      const c = new THREE.Group();
-      for (let j = 0; j < 4; j++) {
-        const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(300 + rnd() * 500, 0), mat);
-        puff.position.set((rnd() - 0.5) * 1200, (rnd() - 0.5) * 150, (rnd() - 0.5) * 600);
-        puff.scale.y = 0.45;
-        c.add(puff);
+      const offsets: { r: number; x: number; y: number; z: number }[] = [];
+      for (let j = 0; j < 4; j++) offsets.push({ r: 300 + rnd() * 500, x: (rnd() - 0.5) * 1200, y: (rnd() - 0.5) * 150, z: (rnd() - 0.5) * 600 });
+      const cx = (rnd() - 0.5) * 70000;
+      const cy = 1800 + rnd() * 3500;
+      const cz = (rnd() - 0.5) * 70000;
+      for (const o of offsets) {
+        const g = new THREE.IcosahedronGeometry(o.r, 0);
+        g.applyMatrix4(s.makeScale(1, 0.45, 1));
+        g.applyMatrix4(m.makeTranslation(cx + o.x, cy + o.y, cz + o.z));
+        puffs.push(g);
       }
-      c.position.set((rnd() - 0.5) * 70000, 1800 + rnd() * 3500, (rnd() - 0.5) * 70000);
-      this.scene.add(c);
     }
+    this.scene.add(new THREE.Mesh(mergeGeometries(puffs), mat));
+    puffs.forEach((g) => g.dispose());
   }
 
   /** A missile: white body with a bright motor glow at the tail, scaled up so it can be followed by eye. */
