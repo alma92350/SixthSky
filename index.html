@@ -17,7 +17,7 @@
 
     <div id="hud" aria-hidden="true">
       <div id="hud-fpm" class="fpm"></div>
-      <div class="hud-tl"><span id="hud-assist">ASSIST</span><span id="hud-aoa">α 0°</span><span id="hud-hp">HP 100</span><span id="hud-weapons">GUN 500 · MSL 2 · FLR 24</span><span id="hud-sensors">RDR ON · NO CONTACT</span></div>
+      <div class="hud-tl"><span id="hud-assist">ASSIST</span><span id="hud-aoa">α 0°</span><span id="hud-hp">HP 100</span><span id="hud-weapons">GUN 500 · MSL 2 · MRM 2 · FLR 24 · CHF 24</span><span id="hud-sensors">RDR ON · NO CONTACT</span></div>
       <div id="hud-pipper" class="pipper" hidden></div>
       <div id="hud-aim" hidden></div>
       <div id="hud-contact" hidden></div>
@@ -43,6 +43,7 @@
       <button id="missile" class="pad-btn msl-btn" aria-label="Launch missile">MSL</button>
       <button id="flare" class="pad-btn flr-btn" aria-label="Flares: hold to release">FLR</button>
       <button id="radar" class="pad-btn rdr-btn" aria-label="Radar on or off">RDR</button>
+      <button id="mrm" class="pad-btn mrm-btn" aria-label="Launch radar missile">MRM</button>
       <button id="fire" class="pad-btn fire-btn" aria-label="Gun: hold to fire">FIRE</button>
       <label class="throttle-wrap">THR<input id="throttle" type="range" min="0" max="100" value="60" orient="vertical" /></label>
     </div>
@@ -132,7 +133,7 @@
       <p id="install-ios" class="hint" hidden>To install on iPhone or iPad: tap Share, then "Add to Home Screen".</p>
       <p id="save-warning" class="hint" hidden>The saved progress in this browser comes from a newer version of the game, so it is protected and new progress is not saved. Update the game, or import a save to replace it.</p>
       <p id="reminder" class="hint" hidden>Your progress lives in this browser. Export it now and then to keep a copy.</p>
-      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · hold F gun · R missile (after the lock tone: box turns red) · hold C flares when a MISSILE warning shows · V radar on/off (radar finds him further out, but SPIKEs him and gives you away) · hold Space padlock · drag the mouse to look around (the missile seeker follows your head) · 1 / 2 / 3 assist level · H helmet display (full / combat / minimal) · M sound on/off · Esc pause. Mouse aim can be turned on in Settings. Over 5 G your vision greys and narrows; hold too much G for too long and you black out. Phone: left thumb stick (or tilt, in Settings), right throttle, FIRE, MSL, FLR, RDR and LOCK buttons, drag to look.</p>
+      <p class="hint keys">Keys: S / ↓ pull · W / ↑ push · A D / ← → roll · Shift / Ctrl throttle · hold F gun · R missile (after the lock tone: box turns red) · T radar missile (needs radar on and WPN; MRM RNG shows when in range) · hold C flares + chaff when a MISSILE warning shows (against a radar missile, turn 90° to it: notch) · V radar on/off (radar finds him further out, but SPIKEs him and gives you away) · hold Space padlock · drag the mouse to look around (the missile seeker follows your head) · 1 / 2 / 3 assist level · H helmet display (full / combat / minimal) · M sound on/off · Esc pause. Mouse aim can be turned on in Settings. Over 5 G your vision greys and narrows; hold too much G for too long and you black out. Phone: left thumb stick (or tilt, in Settings), right throttle, FIRE, MSL, MRM, FLR, RDR and LOCK buttons, drag to look.</p>
       <p id="version" class="hint"></p>
     </main>
     <script type="module" src="./src/main.ts"></script>

@@ -1,8 +1,8 @@
 import type { Airframe, FlightInput, FlightState } from '../flight/model';
 import { freshPilot, type PilotBody } from '../flight/pilot';
 import { GUN } from './gun';
-import { FLARE } from './flare';
-import { MISSILE } from './missile';
+import { CHAFF, FLARE } from './flare';
+import { MISSILE, MRM } from './missile';
 import { emptyTrack, WARDEN_SENSORS, type SensorProfile, type Track } from './sensors';
 import type { V3 } from './vec';
 
@@ -17,7 +17,10 @@ export interface Fighter {
   missileCooldown: number; // s until the next launch is allowed
   lockTime: number; // s the seeker has continuously tracked the enemy
   flares: number;
-  flareCooldown: number; // s until the next release
+  chaff: number;
+  flareCooldown: number; // s until the next release (flare and chaff go out together)
+  radarMissiles: number; // medium-range radar missiles (MRM)
+  mrmCooldown: number;
   body: PilotBody; // the pilot under G: strain, fatigue, G-LOC
   sensors: SensorProfile; // radar signature and sensor ranges (FR-05)
   radarOn: boolean;
@@ -36,7 +39,10 @@ export function makeFighter(state: FlightState, airframe: Airframe, sensors: Sen
     missileCooldown: 0,
     lockTime: 0,
     flares: FLARE.perJet,
+    chaff: CHAFF.perJet,
     flareCooldown: 0,
+    radarMissiles: MRM.perJet,
+    mrmCooldown: 0,
     body: freshPilot(),
     sensors,
     radarOn: true,
@@ -53,7 +59,8 @@ export interface Command {
   input: FlightInput;
   fire: boolean; // gun trigger held
   fireMissile?: boolean; // launch one missile (only works with a lock, ammunition and no cooldown)
-  dropFlare?: boolean; // release a flare (rate-limited)
+  dropFlare?: boolean; // release countermeasures: a flare and a chaff bundle (rate-limited)
+  fireRadarMissile?: boolean; // launch one radar missile (needs radar on and a weapons-quality track)
   radar?: boolean; // radar on (true) or off (false); absent = leave as it is
   cue?: V3; // where the helmet points the missile seeker (world unit vector); defaults to the nose
 }
@@ -61,7 +68,7 @@ export interface Command {
 /** What a pilot knows about the fight beyond the two jets. */
 export interface PilotContext {
   /** Enemy missiles in flight toward this pilot. */
-  incoming: { pos: V3; vel: V3 }[];
+  incoming: { pos: V3; vel: V3; kind: 'ir' | 'radar' }[];
   /** This pilot's own missiles still in flight. */
   ownMissilesInFlight: number;
   /** The enemy's radar is pointed at this jet (radar warning). */

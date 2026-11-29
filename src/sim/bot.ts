@@ -19,6 +19,7 @@
 import { aeroG, G, type Airframe, type AssistLevel, type FlightState } from '../flight/model';
 import { BODY } from '../flight/pilot';
 import { GUN, gunSolution } from './gun';
+import { MRM } from './missile';
 import { hasLock, NO_CONTEXT, type Command, type Fighter, type Pilot, type PilotContext } from './fighter';
 import { Rng } from './rng';
 import { trackLevel } from './sensors';
@@ -127,11 +128,22 @@ export class Bot implements Pilot {
     const fireMissile = (this.skill.missiles ?? true) && (m.mode === 'lead' || m.mode === 'pursue') && behindHim && hasLock(self) && self.missiles > 0 && ctx.ownMissilesInFlight === 0 && sol.range > 900 && sol.range < 3600;
     // Flares while a missile is closing in (the duel rate-limits releases).
     const threat = ctx.incoming.length > 0 && m.mode === 'evade' && (this.skill.flares ?? true);
-    const dropFlare = threat && ctx.incoming.some((mm) => len(sub(mm.pos, positionOf(s))) < 3000);
+    const dropFlare = threat && ctx.incoming.some((mm) => len(sub(mm.pos, positionOf(s))) < (mm.kind === 'radar' ? 6000 : 3000));
+    // Radar missile beyond visual range: a weapons-quality radar track, in range, one at a time.
+    const fireRadarMissile =
+      (this.skill.missiles ?? true) &&
+      (m.mode === 'pursue' || m.mode === 'lead') &&
+      self.radarOn &&
+      level === 'weapons' &&
+      self.radarMissiles > 0 &&
+      ctx.ownMissilesInFlight === 0 &&
+      sol.range > 4000 &&
+      sol.range < MRM.maxRange * 0.7;
     m.rngState = this.rng.state;
     // Radar on while it still needs it; silent once it holds him with a weapons-quality track up close.
-    const radar = !(level === 'weapons' && sol.range < 8000 && (track.by.irst || track.by.visual));
-    return { input, fire: fire && level !== 'suspected', fireMissile: fireMissile && level !== 'suspected', dropFlare, radar };
+    // ...but keeps it on while one of its radar missiles still needs datalink updates.
+    const radar = ctx.ownMissilesInFlight > 0 || !(level === 'weapons' && sol.range < 8000 && (track.by.irst || track.by.visual));
+    return { input, fire: fire && level !== 'suspected', fireMissile: fireMissile && level !== 'suspected', fireRadarMissile, dropFlare, radar };
   }
 
   /**
@@ -197,15 +209,16 @@ export function pullOutHeight(s: FlightState): number {
 
 const dotRel = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
-const EVADE_RANGE = 5000; // m: react to missiles closer than this
+const EVADE_RANGE = 5000; // m: react to IR missiles closer than this
+const EVADE_RANGE_RADAR = 12000; // m: radar missiles are seen (radar warning) and fought from further out
 const BREAK_TIME = 1.3; // s to impact: switch from running to a last-ditch break
 
 function nearestThreat(s: FlightState, incoming: PilotContext['incoming']): PilotContext['incoming'][number] | null {
   let best: PilotContext['incoming'][number] | null = null;
-  let bestD = EVADE_RANGE;
+  let bestD = Infinity;
   for (const m of incoming) {
     const dist = len(sub(m.pos, positionOf(s)));
-    if (dist < bestD) {
+    if (dist < (m.kind === 'radar' ? EVADE_RANGE_RADAR : EVADE_RANGE) && dist < bestD) {
       bestD = dist;
       best = m;
     }
@@ -226,6 +239,13 @@ export function evadePlan(s: FlightState, incoming: PilotContext['incoming']): {
   const dist = len(rel);
   const closure = -((rel.x * (threat.vel.x - s.fx * s.speed) + rel.y * (threat.vel.y - s.fy * s.speed) + rel.z * (threat.vel.z - s.fz * s.speed)) / (dist || 1));
   const los = unit(rel);
+  // Radar missile: notch it. Fly at 90 degrees to its line of sight, level and slightly down, so its Doppler
+  // seeker sees no closing speed (and drop chaff while doing it, see decide()).
+  if (threat.kind === 'radar') {
+    let beam = unit(v3(-los.z, 0, los.x));
+    if (beam.x * s.fx + beam.z * s.fz < 0) beam = scale(beam, -1);
+    return { aim: add(me, add(scale(beam, 1000), v3(0, -40, 0))), breakNow: false };
+  }
   if (dist / Math.max(50, closure) > BREAK_TIME) return { aim: add(me, add(scale(unit(v3(-los.x, 0, -los.z)), 1000), v3(0, -60, 0))), breakNow: false };
   let side = unit(v3(-los.z, 0, los.x));
   if (side.x * s.fx + side.z * s.fz < 0) side = scale(side, -1);

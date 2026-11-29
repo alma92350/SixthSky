@@ -33,6 +33,8 @@ export class Controls {
   /** Radar on or off (toggled by V, the RDR button or gamepad X). */
   radarOn = true;
   private padRadarWas = false;
+  private mrmQueued = false;
+  private padMrmWas = false;
   /** Mouse-aim mode (PC): mouse movement moves an aim point instead of the head; Alt held = free look. */
   mouseAim = false;
   private aimMove = { yaw: 0, pitch: 0 };
@@ -49,10 +51,12 @@ export class Controls {
     missileBtn: HTMLElement,
     flareBtn: HTMLElement,
     radarBtn: HTMLElement,
+    mrmBtn: HTMLElement,
   ) {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyR' && !e.repeat) this.missileQueued = true;
       if (e.code === 'KeyV' && !e.repeat) this.radarOn = !this.radarOn;
+      if (e.code === 'KeyT' && !e.repeat) this.mrmQueued = true;
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
@@ -121,6 +125,10 @@ export class Controls {
     const stopGun = () => (this.gunTouch = false);
     fireBtn.addEventListener('pointerup', stopGun);
     fireBtn.addEventListener('pointercancel', stopGun);
+    mrmBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.mrmQueued = true;
+    });
     radarBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.radarOn = !this.radarOn;
@@ -152,6 +160,13 @@ export class Controls {
   /** True while the flare button is held (releases are rate-limited by the simulation). */
   get flare(): boolean {
     return this.keys.has('KeyC') || this.flareTouch || this.padFlare;
+  }
+
+  /** True once per radar-missile press (T, MRM button, gamepad RB); resets when read. */
+  takeRadarMissile(): boolean {
+    const q = this.mrmQueued;
+    this.mrmQueued = false;
+    return q;
   }
 
   /** True once per missile press (keyboard, button or gamepad); resets when read. */
@@ -196,6 +211,7 @@ export class Controls {
   resetView(): void {
     this.padlockLatched = false;
     this.radarOn = true;
+    this.mrmQueued = false;
     this.missileQueued = false;
     this.gunTouch = false;
     this.flareTouch = false;
@@ -250,6 +266,9 @@ export class Controls {
       const radarDown = pad.buttons[2]?.pressed ?? false;
       if (radarDown && !this.padRadarWas) this.radarOn = !this.radarOn;
       this.padRadarWas = radarDown;
+      const mrmDown = pad.buttons[5]?.pressed ?? false;
+      if (mrmDown && !this.padMrmWas) this.mrmQueued = true;
+      this.padMrmWas = mrmDown;
       const missileBtnDown = pad.buttons[1]?.pressed ?? false;
       if (missileBtnDown && !this.padMissileWas) this.missileQueued = true;
       this.padMissileWas = missileBtnDown;

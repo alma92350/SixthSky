@@ -88,6 +88,16 @@ for (const [name, ctxOpts] of [
   await page.waitForTimeout(100);
   check((await ammoOf()) < before, `${name}: holding the trigger fires the gun (${before} -> ${await ammoOf()})`);
 
+  // Radar missile: with the radar on, a weapons-quality track arrives, then T / MRM launches one.
+  await page.waitForFunction(() => document.getElementById('hud-sensors')?.textContent?.includes('WPN'), null, { timeout: 15000 }).catch(() => {});
+  const mrmOf = async () => Number((await page.locator('#hud-weapons').textContent()).match(/MRM (\d+)/)[1]);
+  const mrmBefore = await mrmOf();
+  if (name === 'desktop') await page.keyboard.press('KeyT');
+  else await page.tap('#mrm');
+  await page.waitForTimeout(300);
+  check((await mrmOf()) === mrmBefore - 1, `${name}: radar missile launches with a weapons-quality track (${mrmBefore} -> ${await mrmOf()})`);
+  if (name === 'phone') await page.screenshot({ path: `${outDir}/${name}-buttons.png` });
+
   // Flares: holding C (desktop) or FLR (phone) releases them, rate-limited.
   const flaresOf = async () => Number((await page.locator('#hud-weapons').textContent()).match(/FLR (\d+)/)[1]);
   const flaresBefore = await flaresOf();
