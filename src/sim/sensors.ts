@@ -30,12 +30,19 @@ export interface SensorProfile {
   radarCone: number; // rad, half-angle
   irstRange: number; // m against a cruising jet seen from the side
   irstCone: number; // rad, half-angle
+  /** Noise jamming while its radar is on (0..1): cuts enemy radar detection range against it by this fraction. */
+  jamming?: number;
 }
 
 /** The Warden: stealthiest, best sensors ("sees first"). */
 export const WARDEN_SENSORS: SensorProfile = { rcsFront: 0.01, rcsSide: 0.05, rcsRear: 0.03, radarRange: 60000, radarCone: 1.05, irstRange: 18000, irstCone: 1.2 };
 /** The Ronin: stealthy, weaker sensors, wins close in. */
 export const RONIN_SENSORS: SensorProfile = { rcsFront: 0.02, rcsSide: 0.1, rcsRear: 0.05, radarRange: 40000, radarCone: 1.05, irstRange: 12000, irstCone: 1.2 };
+
+/** The Monolith: a big, fairly stealthy airframe carrying the longest-ranged radar and IRST. */
+export const MONOLITH_SENSORS: SensorProfile = { rcsFront: 0.015, rcsSide: 0.08, rcsRear: 0.04, radarRange: 72000, radarCone: 1.05, irstRange: 21000, irstCone: 1.2 };
+/** The Harrow: the least stealthy, ordinary sensors, and strong noise jamming while its radar is on. */
+export const HARROW_SENSORS: SensorProfile = { rcsFront: 0.05, rcsSide: 0.2, rcsRear: 0.1, radarRange: 45000, radarCone: 1.05, irstRange: 14000, irstCone: 1.2, jamming: 0.4 };
 
 /** The Wisp drone: small and fairly stealthy, a modest radar. */
 export const DRONE_SENSORS: SensorProfile = { rcsFront: 0.03, rcsSide: 0.08, rcsRear: 0.05, radarRange: 35000, radarCone: 1.05, irstRange: 10000, irstCone: 1.2 };
@@ -103,7 +110,9 @@ export function updateTrack(t: Track, i: SensorInputs, dt: number, rng: Rng): Tr
   // How far inside a sensor's range the target is, as a 0..1 strength (0 at the edge).
   const strength = (detect: number) => Math.max(0, Math.min(1, (detect - range) / (0.3 * detect)));
 
-  const radarStr = i.myRadarOn && offNose < i.mine.radarCone ? strength(radarDetectRange(i.mine, rcsSeen(i.enemy, i.enemyProfile, myPos))) : 0;
+  // A jamming enemy (radar on) shrinks my radar's reach against it; its emissions still give it away (passive RF).
+  const jam = i.enemyRadarOn ? (i.enemyProfile.jamming ?? 0) : 0;
+  const radarStr = i.myRadarOn && offNose < i.mine.radarCone ? strength(radarDetectRange(i.mine, rcsSeen(i.enemy, i.enemyProfile, myPos)) * (1 - jam)) : 0;
   const irstStr = offNose < i.mine.irstCone ? strength(i.mine.irstRange * heatSeen(i.enemy, i.enemyThrottle, myPos)) : 0;
   const visualStr = range < TRACK.visualRange ? 1 : 0;
   // Passive RF: I hear the enemy's radar when it is on and pointed my way.

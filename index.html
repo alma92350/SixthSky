@@ -20,6 +20,7 @@
       <div class="hud-tl"><span id="hud-assist">ASSIST</span><span id="hud-aoa">α 0°</span><span id="hud-hp">HP 100</span><span id="hud-weapons">GUN 500 · MSL 2 · MRM 2 · FLR 24 · CHF 24</span><span id="hud-sensors">RDR ON · NO CONTACT</span><span id="hud-wingmen" hidden>WISP ×2 · SCREEN · WPN FREE</span></div>
       <div id="hud-drone1" class="drone-mark" hidden>1</div>
       <div id="hud-drone2" class="drone-mark" hidden>2</div>
+      <div id="hud-drone3" class="drone-mark" hidden>3</div>
       <div id="hud-pipper" class="pipper" hidden></div>
       <div id="hud-aim" hidden></div>
       <div id="hud-contact" hidden></div>
@@ -112,6 +113,10 @@
             <option value="ace">Ace</option>
           </select>
         </label>
+        <label>Your jet (Duel and Skirmish)
+          <select name="jet" id="jet-select"></select>
+        </label>
+        <p class="hint">Warden: sees first, two Wisps. Monolith: longest radar, four radar missiles, three Wisps, a poor turner. Harrow: agile, four IR missiles, more countermeasures, jams enemy radar while its own radar is on, but easy to see.</p>
         <label>Flight assist
           <select name="assist">
             <option value="assisted">Assisted: auto-trim, cannot stall</option>

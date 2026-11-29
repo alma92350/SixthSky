@@ -17,6 +17,9 @@ import { GUN, pipperDirection } from './sim/gun';
 import { launchZone } from './sim/missile';
 import { situationPicture, type SituationItem } from './ui/situation';
 import { LESSONS, LessonRun, lessonById } from './sim/academy';
+import { JET_IDS, JETS, makeJet, type JetId } from './sim/jets';
+import { jetUnlocked, UNLOCK_RULES } from './core/progress';
+import { AIRCRAFT } from './content/aircraft';
 import { RONIN_SENSORS, trackErrorRadius, trackLevel, WARDEN_SENSORS } from './sim/sensors';
 import { FrameGovernor } from './render/governor';
 import { World } from './render/world';
@@ -109,11 +112,18 @@ function newP2PDuel(): Duel {
 }
 
 
+/** The jet the player flies against the AI: the chosen one if unlocked, the Warden otherwise. */
+function playerJet(): JetId {
+  return jetUnlocked(save, save.settings.jet) ? save.settings.jet : 'warden';
+}
+
 function newDuel(seed: number): Duel {
   const start = initialState();
   if (game === 'academy' && lessonRun) return lessonRun.lesson.setup(seed);
-  const opts = game === 'skirmish' ? { dronesA: 2, ...SQUADRON[save.settings.difficulty], kind: 'skirmish' as const } : { dronesA: 2, dronesB: ENEMY_DRONES[save.settings.difficulty] };
-  return createDuel(seed, makeFighter(start, WARDEN, WARDEN_SENSORS), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), opts);
+  const jet = playerJet();
+  const dronesA = JETS[jet].drones;
+  const opts = game === 'skirmish' ? { dronesA, ...SQUADRON[save.settings.difficulty], kind: 'skirmish' as const } : { dronesA, dronesB: ENEMY_DRONES[save.settings.difficulty] };
+  return createDuel(seed, makeJet(jet, start), makeFighter(spawnEnemy(start), RONIN, RONIN_SENSORS), opts);
 }
 
 /** Puts the enemy 20 km ahead, coming head-on: far enough that the fight starts with finding him (FR-05). */
@@ -154,6 +164,17 @@ function persist(): void {
 }
 
 /** Banks the flight time and XP into the save; a won duel adds a bonus. */
+function unlockedJets(): JetId[] {
+  return JET_IDS.filter((id) => jetUnlocked(save, id));
+}
+/** " New jet unlocked: X (choose it in Settings)." for jets unlocked since `before`, else "". */
+function unlockNote(before: JetId[]): string {
+  const fresh = unlockedJets().filter((id) => !before.includes(id));
+  for (const id of fresh) if (!save.unlocks.includes(id)) save.unlocks.push(id);
+  if (fresh.length) persist();
+  return fresh.length ? ` New jet unlocked: ${fresh.map((id) => AIRCRAFT[id].name).join(', ')} (choose it in Settings).` : '';
+}
+
 /** Banks a flight; a win or loss goes to the Duel or the Skirmish record (the Academy keeps its own). */
 function bankFlight(outcome: 'won' | 'lost' | 'none', kind: 'duel' | 'skirmish' | 'academy' = 'duel'): void {
   save.stats.flights += 1;
@@ -190,13 +211,14 @@ function showLessonResult(run: LessonRun): void {
   const done = run.complete;
   const l = run.lesson;
   const first = done && !save.academy.includes(l.id);
+  const before = unlockedJets();
   if (first) save.academy.push(l.id);
+  if (first) save.pilot.xp += 30; // before banking, so the level counts it
   bankFlight('none', 'academy');
-  if (first) save.pilot.xp += 30;
-  persist();
+  const unlock = unlockNote(before);
   const next = LESSONS[LESSONS.indexOf(l) + 1];
   $('result-title').textContent = done ? 'LESSON COMPLETE' : 'TRY AGAIN';
-  $('result-detail').textContent = done ? `${l.title}: done.${first ? ' +30 XP.' : ''} ${next ? `Next: ${next.title}.` : 'You have finished the Academy.'}` : `${l.title}: ${run.failure ?? ''}`;
+  $('result-detail').textContent = (done ? `${l.title}: done.${first ? ' +30 XP.' : ''} ${next ? `Next: ${next.title}.` : 'You have finished the Academy.'}` : `${l.title}: ${run.failure ?? ''}`) + unlock;
   $('result').className = done ? 'win' : 'loss';
   $('again').textContent = done ? (next ? 'Next lesson' : 'Fly a Duel') : 'Try again';
   $('again').hidden = false;
@@ -264,7 +286,9 @@ function showResult(): void {
   const won = r.winner === my;
   const lost = r.winner === op || (r.winner === null && r.reason !== 'timeout');
   const foe = mode === 'ai' ? ENEMY_JET : my === 'a' ? `friend's ${ENEMY_JET}` : `friend's ${PLAYER_JET}`;
+  const before = unlockedJets();
   bankFlight(won ? 'won' : lost ? 'lost' : 'none', duel.kind);
+  const unlock = unlockNote(before);
   const secs = Math.round(r.time);
   const weapon = r.reason === 'missile' ? 'with a missile' : 'with the gun';
   let title: string;
@@ -285,7 +309,7 @@ function showResult(): void {
     detail = `Both jets went down after ${secs} s.`;
   }
   $('result-title').textContent = title;
-  $('result-detail').textContent = `${detail} Record: ${save.stats.duelsWon} won, ${save.stats.duelsLost} lost.`;
+  $('result-detail').textContent = `${detail} Record: ${save.stats.duelsWon} won, ${save.stats.duelsLost} lost.${unlock}`;
   $('result').className = won ? 'win' : 'loss';
   $('again').hidden = mode !== 'ai'; // a rematch with a friend needs new codes
   $('again').textContent = 'Fight again';
@@ -334,7 +358,7 @@ function isTouch(): boolean {
 
 function renderMenu(): void {
   $('pilot').textContent = `${save.pilot.callsign} · level ${save.pilot.level} · ${save.stats.flights} flights · duels ${save.stats.duelsWon}–${save.stats.duelsLost} · skirmishes ${save.stats.skirmishesWon}–${save.stats.skirmishesLost} · Academy ${save.academy.length}/${LESSONS.length}`;
-  $('fly').textContent = `Duel · ${DIFFICULTY_LABEL[save.settings.difficulty]}`;
+  $('fly').textContent = `Duel · ${DIFFICULTY_LABEL[save.settings.difficulty]} · ${AIRCRAFT[playerJet()].name}`;
   const sq = SQUADRON[save.settings.difficulty];
   $('skirmish').textContent = `Skirmish · ${1 + sq.jetsB} jets, ${sq.dronesB} drone${sq.dronesB === 1 ? '' : 's'}`;
   $('version').textContent = `v${APP_VERSION}`;
@@ -706,7 +730,24 @@ function setPaused(p: boolean): void {
   acc = 0;
 }
 
+/** The jet list in Settings: locked jets are disabled and say how to unlock them. */
+function renderJetChoice(): void {
+  const sel = $<HTMLSelectElement>('jet-select');
+  sel.replaceChildren(
+    ...JET_IDS.map((id) => {
+      const o = document.createElement('option');
+      const open = jetUnlocked(save, id);
+      o.value = id;
+      o.disabled = !open;
+      o.textContent = `${AIRCRAFT[id].name}: ${AIRCRAFT[id].role}${open ? '' : ` (locked: ${UNLOCK_RULES[id]})`}`;
+      return o;
+    }),
+  );
+  for (const id of JET_IDS) if (jetUnlocked(save, id) && !save.unlocks.includes(id)) save.unlocks.push(id);
+}
+
 function openSettings(): void {
+  renderJetChoice();
   const form = $<HTMLFormElement>('settings-form');
   const s = save.settings;
   for (const [key, value] of Object.entries(s)) {

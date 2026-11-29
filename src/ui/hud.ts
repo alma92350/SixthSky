@@ -85,7 +85,7 @@ export class Hud {
   private readonly zone = byId('hud-zone');
   private readonly spike = byId('hud-spike');
   private readonly wingLine = byId('hud-wingmen');
-  private readonly droneMarks: HTMLElement[] = [byId('hud-drone1'), byId('hud-drone2')];
+  private readonly droneMarks: HTMLElement[] = [byId('hud-drone1'), byId('hud-drone2'), byId('hud-drone3')];
   private readonly arrow = byId('hud-arrow');
   private readonly vignette = byId('vignette');
   private readonly blackout = byId('blackout');

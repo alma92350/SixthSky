@@ -5,7 +5,7 @@ import { defaultStore, readKey, writeKey, type KeyValueStore } from './storage';
  * Bump SAVE_VERSION whenever the shape changes, and add a migration below:
  * an old save must always load in a new build (tested in tests/save.test.ts).
  */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const SAVE_KEY = 'sixthsky.save';
 const EXPORT_TAG = 'sixthsky-save';
 
@@ -14,6 +14,7 @@ export type Quality = 'low' | 'medium' | 'high';
 export type TouchLayout = 'standard' | 'mirrored';
 export type HudMode = 'full' | 'combat' | 'minimal';
 export type Difficulty = 'trainee' | 'rookie' | 'veteran' | 'ace';
+export type Jet = 'warden' | 'monolith' | 'harrow';
 
 export interface SaveData {
   version: number;
@@ -33,6 +34,7 @@ export interface SaveData {
     mouseAim: boolean; // PC: the jet follows the mouse (instructor mode)
     hudMode: HudMode; // declutter level (FR-03)
     difficulty: Difficulty; // how well the AI flies and shoots in the Duel
+    jet: Jet; // the hero jet the player flies against the AI (unlocked ones only)
   };
   stats: { flights: number; flightSeconds: number; lastExportAt: string | null; duelsWon: number; duelsLost: number; skirmishesWon: number; skirmishesLost: number };
   /** Academy lessons completed (lesson ids from src/sim/academy.ts). */
@@ -47,7 +49,7 @@ export function newSave(now: Date = new Date()): SaveData {
     updatedAt: iso,
     pilot: { callsign: 'Rookie', level: 1, xp: 0 },
     unlocks: ['warden'],
-    settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie' },
+    settings: { assist: 'assisted', invertPitch: false, sensitivity: 1, quality: 'medium', reducedMotion: false, sound: true, gyro: false, touchLayout: 'standard', mouseAim: false, hudMode: 'full', difficulty: 'rookie', jet: 'warden' },
     stats: { flights: 0, flightSeconds: 0, lastExportAt: null, duelsWon: 0, duelsLost: 0, skirmishesWon: 0, skirmishesLost: 0 },
     academy: [],
   };
@@ -93,6 +95,12 @@ const migrations: Record<number, (d: AnyRecord) => void> = {
     if (typeof stats.skirmishesLost !== 'number') stats.skirmishesLost = 0;
     d.stats = stats;
   },
+  // v6 -> v7: the player chooses a hero jet (Warden, Monolith, Harrow).
+  6: (d) => {
+    const settings = (d.settings && typeof d.settings === 'object' ? d.settings : {}) as AnyRecord;
+    if (!['warden', 'monolith', 'harrow'].includes(settings.jet as string)) settings.jet = 'warden';
+    d.settings = settings;
+  },
 };
 
 export type LoadResult = { ok: true; save: SaveData } | { ok: false; reason: 'empty' | 'corrupt' | 'future' | 'not-a-save' };
@@ -135,6 +143,7 @@ function normalize(d: AnyRecord): SaveData {
       mouseAim: pickBool(s.mouseAim, base.settings.mouseAim),
       hudMode: pickOne(s.hudMode, ['full', 'combat', 'minimal'] as const, base.settings.hudMode),
       difficulty: pickOne(s.difficulty, ['trainee', 'rookie', 'veteran', 'ace'] as const, base.settings.difficulty),
+      jet: pickOne(s.jet, ['warden', 'monolith', 'harrow'] as const, base.settings.jet),
     },
     stats: {
       flights: Math.floor(pickNum(st.flights, 0, 0)),

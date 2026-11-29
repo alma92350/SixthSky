@@ -119,6 +119,28 @@ function rotateAround(u: V3, k: V3, angle: number): V3 {
 
 /** Lift available at full-lift angle of attack: grows with speed squared. */
 /** The loyal-wingman drone: no pilot to protect, a little less agile and powerful than a fighter. */
+/** The heavy two-seat "mothership": fast and long-legged, but slow to roll and poor in a turning fight. */
+export const MONOLITH: Airframe = {
+  ...WARDEN,
+  maxRollRate: 2.2,
+  maxG: 7,
+  cornerSpeed: 255,
+  maxSpeed: 680,
+  thrustAccel: 23,
+  parasiteDrag: 0.000085,
+  inducedDrag: 0.12,
+};
+
+/** The "brawler": thrust vectoring, quick roll, the lowest corner speed. */
+export const HARROW: Airframe = {
+  ...WARDEN,
+  maxRollRate: 3.5,
+  cornerSpeed: 200,
+  thrustAccel: 27,
+  alphaMax: 1.3,
+  thrustVectoring: 0.85,
+};
+
 export const DRONE_AIRFRAME: Airframe = {
   ...WARDEN,
   maxRollRate: 2.6,
