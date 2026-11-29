@@ -118,6 +118,14 @@ function rotateAround(u: V3, k: V3, angle: number): V3 {
 }
 
 /** Lift available at full-lift angle of attack: grows with speed squared. */
+/** The loyal-wingman drone: no pilot to protect, a little less agile and powerful than a fighter. */
+export const DRONE_AIRFRAME: Airframe = {
+  ...WARDEN,
+  maxRollRate: 2.6,
+  maxG: 8,
+  thrustAccel: 22,
+};
+
 export function aeroG(speed: number, af: Airframe = WARDEN): number {
   return Math.max(1e-3, af.maxG * (speed / af.cornerSpeed) ** 2);
 }

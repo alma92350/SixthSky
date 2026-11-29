@@ -1,5 +1,6 @@
 import { attitude, type AssistLevel, type FlightState } from '../flight/model';
 import type { Vision } from '../flight/pilot';
+import { DRONE_NAME } from '../content/aircraft';
 
 const KNOTS = 1.94384;
 const FEET = 3.28084;
@@ -38,6 +39,8 @@ export interface HudFrame {
   radarOn: boolean;
   /** The enemy's radar is pointed at us. */
   spiked: boolean;
+  /** Drone wingmen (FR-07): screen positions (null = off screen or lost), current order and rules of engagement. */
+  drones: { marks: ({ x: number; y: number } | null)[]; alive: number; order: string; weaponsFree: boolean } | null;
   /** Missile seeker: 'none', 'tracking' (building a lock) or 'locked'. */
   seeker: 'none' | 'tracking' | 'locked';
   /** An enemy missile is in the air toward us. */
@@ -74,6 +77,8 @@ export class Hud {
   private readonly contactMark = byId('hud-contact');
   private readonly sensorLine = byId('hud-sensors');
   private readonly spike = byId('hud-spike');
+  private readonly wingLine = byId('hud-wingmen');
+  private readonly droneMarks: HTMLElement[] = [byId('hud-drone1'), byId('hud-drone2')];
   private readonly arrow = byId('hud-arrow');
   private readonly vignette = byId('vignette');
   private readonly blackout = byId('blackout');
@@ -116,6 +121,14 @@ export class Hud {
     this.sensorLine.textContent = `RDR ${f.radarOn ? 'ON' : 'OFF'} · ${trackText}${rangeText}${f.mrmInRange ? ' · MRM RNG' : ''}`;
     this.sensorLine.classList.toggle('shoot', f.mrmInRange);
     this.spike.hidden = !f.spiked;
+    if (f.drones) {
+      this.wingLine.hidden = false;
+      this.wingLine.textContent = f.drones.alive > 0 ? `${DRONE_NAME.toUpperCase()} ×${f.drones.alive} · ${f.drones.order.toUpperCase()} · ${f.drones.weaponsFree ? 'WPN FREE' : 'WPN HOLD'}` : `${DRONE_NAME.toUpperCase()} LOST`;
+      this.droneMarks.forEach((el, i) => place(el, f.drones?.marks[i] ?? null));
+    } else {
+      this.wingLine.hidden = true;
+      this.droneMarks.forEach((el) => (el.hidden = true));
+    }
     if (f.threatArrow) {
       this.arrow.hidden = false;
       this.arrow.style.transform = `translate(${f.threatArrow.x}px, ${f.threatArrow.y}px) rotate(${f.threatArrow.angle}rad)`;

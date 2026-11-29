@@ -29,6 +29,7 @@ export class World {
   private readonly pathDir = new THREE.Vector3(0, 0, -1);
   private readonly missileMeshes: THREE.Object3D[] = [];
   private readonly flareMeshes: THREE.Mesh[] = [];
+  private readonly droneMeshes: THREE.Object3D[] = [];
   private readonly flareGeo = new THREE.IcosahedronGeometry(1, 0);
   private readonly blast = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }));
   private blastAge = 0;
@@ -179,6 +180,25 @@ export class World {
       mesh.position.set(m.x, m.y, m.z);
       this.tmpA.set(m.x + m.vx, m.y + m.vy, m.z + m.vz);
       mesh.lookAt(this.tmpA);
+    });
+  }
+
+  /** Shows the drone wingmen (smaller, blue-grey jets); `null` entries are shot down. */
+  setDrones(list: readonly (FlightState | null)[]): void {
+    while (this.droneMeshes.length < list.length) {
+      const m = this.makeJet(0x5b7a99);
+      m.scale.setScalar(2);
+      this.droneMeshes.push(m);
+      this.scene.add(m);
+    }
+    this.droneMeshes.forEach((mesh, i) => {
+      const s = list[i];
+      mesh.visible = !!s;
+      if (!s) return;
+      mesh.position.set(s.x, s.y, s.z);
+      const b = bodyBasis(s);
+      this.basis.makeBasis(this.tmpA.set(b.right.x, b.right.y, b.right.z), this.tmpB.set(b.up.x, b.up.y, b.up.z), this.tmpC.set(-b.forward.x, -b.forward.y, -b.forward.z));
+      mesh.quaternion.setFromRotationMatrix(this.basis);
     });
   }
 

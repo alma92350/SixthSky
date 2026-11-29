@@ -141,3 +141,12 @@ body.layout-mirrored #hud-spike { right: auto; left: 56px; top: 120px; }
 #hud-sensors.shoot { color: #ffffff; text-shadow: 0 0 6px var(--hud); }
 .pad-btn.mrm-btn { right: 104px; bottom: 236px; border-color: #9fd3ff; color: #9fd3ff; }
 body.layout-mirrored .pad-btn.mrm-btn { left: 104px; }
+
+/* Drone wingmen (FR-07) */
+.drone-mark { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; font-size: 10px; line-height: 18px; text-align: center; color: var(--hud); }
+/* The diamond is a rotated pseudo-element: rotating the box itself would also swing it away from its position. */
+.drone-mark::before { content: ''; position: absolute; inset: 0; border: 2px solid var(--hud); transform: rotate(45deg); }
+.pad-btn.ord-btn { right: 190px; bottom: 236px; border-color: #9fd3ff; color: #9fd3ff; }
+body.layout-mirrored .pad-btn.ord-btn { left: 190px; }
+#order-bar { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 4; }
+#order-bar button { padding: 10px 12px; font-size: 13px; background: rgba(10, 18, 26, 0.8); color: #9fd3ff; border-color: #9fd3ff; touch-action: none; }

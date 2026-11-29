@@ -37,6 +37,9 @@ export const WARDEN_SENSORS: SensorProfile = { rcsFront: 0.01, rcsSide: 0.05, rc
 /** The Ronin: stealthy, weaker sensors, wins close in. */
 export const RONIN_SENSORS: SensorProfile = { rcsFront: 0.02, rcsSide: 0.1, rcsRear: 0.05, radarRange: 40000, radarCone: 1.05, irstRange: 12000, irstCone: 1.2 };
 
+/** The Wisp drone: small and fairly stealthy, a modest radar. */
+export const DRONE_SENSORS: SensorProfile = { rcsFront: 0.03, rcsSide: 0.08, rcsRear: 0.05, radarRange: 35000, radarCone: 1.05, irstRange: 10000, irstCone: 1.2 };
+
 export const TRACK = { suspected: 0.2, tracked: 0.5, weapons: 0.85, visualRange: 5000, decay: 0.12, passiveCap: 0.45, irstCap: 0.9 };
 
 export interface Track {
@@ -48,7 +51,7 @@ export interface Track {
   err: V3;
   errAge: number;
   /** Which sensors contributed this step (for the HUD and tests). */
-  by: { radar: boolean; irst: boolean; visual: boolean; passive: boolean };
+  by: { radar: boolean; irst: boolean; visual: boolean; passive: boolean; datalink?: boolean };
 }
 
 export const emptyTrack = (): Track => ({ quality: 0, pos: v3(0, 0, 0), vel: v3(0, 0, 0), err: v3(0, 0, 0), errAge: 99, by: { radar: false, irst: false, visual: false, passive: false } });

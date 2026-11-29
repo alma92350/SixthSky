@@ -34,6 +34,10 @@ export class Controls {
   radarOn = true;
   private padRadarWas = false;
   private mrmQueued = false;
+  /** Drone orders (FR-07): set by keys 4-9, the touch order bar or the gamepad D-pad; read once. */
+  private orderQueued: 'attack' | 'screen' | 'scout' | 'decoy' | 'rejoin' | null = null;
+  private weaponsToggleQueued = false;
+  private padDpadWas = [false, false, false, false, false];
   private padMrmWas = false;
   /** Mouse-aim mode (PC): mouse movement moves an aim point instead of the head; Alt held = free look. */
   mouseAim = false;
@@ -57,6 +61,9 @@ export class Controls {
       if (e.code === 'KeyR' && !e.repeat) this.missileQueued = true;
       if (e.code === 'KeyV' && !e.repeat) this.radarOn = !this.radarOn;
       if (e.code === 'KeyT' && !e.repeat) this.mrmQueued = true;
+      const order = ({ Digit4: 'attack', Digit5: 'screen', Digit6: 'scout', Digit7: 'decoy', Digit8: 'rejoin' } as const)[e.code as 'Digit4'];
+      if (order && !e.repeat) this.orderQueued = order;
+      if (e.code === 'Digit9' && !e.repeat) this.weaponsToggleQueued = true;
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
@@ -160,6 +167,26 @@ export class Controls {
   /** True while the flare button is held (releases are rate-limited by the simulation). */
   get flare(): boolean {
     return this.keys.has('KeyC') || this.flareTouch || this.padFlare;
+  }
+
+  /** A new drone order, once per press (null when none). */
+  takeDroneOrder(): 'attack' | 'screen' | 'scout' | 'decoy' | 'rejoin' | null {
+    const o = this.orderQueued;
+    this.orderQueued = null;
+    return o;
+  }
+
+  /** True once per weapons free/hold toggle. */
+  takeWeaponsToggle(): boolean {
+    const q = this.weaponsToggleQueued;
+    this.weaponsToggleQueued = false;
+    return q;
+  }
+
+  /** The touch order bar calls this. */
+  queueOrder(o: 'attack' | 'screen' | 'scout' | 'decoy' | 'rejoin' | 'weapons'): void {
+    if (o === 'weapons') this.weaponsToggleQueued = true;
+    else this.orderQueued = o;
   }
 
   /** True once per radar-missile press (T, MRM button, gamepad RB); resets when read. */
@@ -266,6 +293,16 @@ export class Controls {
       const radarDown = pad.buttons[2]?.pressed ?? false;
       if (radarDown && !this.padRadarWas) this.radarOn = !this.radarOn;
       this.padRadarWas = radarDown;
+      // D-pad: up attack, down rejoin, left screen, right scout; Select toggles weapons free/hold.
+      const dpad = [12, 13, 14, 15, 8].map((b) => pad.buttons[b]?.pressed ?? false);
+      const dpadOrders = ['attack', 'rejoin', 'screen', 'scout'] as const;
+      dpad.forEach((down, i) => {
+        if (down && !this.padDpadWas[i]) {
+          if (i < 4) this.orderQueued = dpadOrders[i]!;
+          else this.weaponsToggleQueued = true;
+        }
+      });
+      this.padDpadWas = dpad;
       const mrmDown = pad.buttons[5]?.pressed ?? false;
       if (mrmDown && !this.padMrmWas) this.mrmQueued = true;
       this.padMrmWas = mrmDown;
