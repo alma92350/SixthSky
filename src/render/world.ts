@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { HeadState } from '../flight/head';
+import { Cockpit } from './cockpit';
 import { bodyBasis, type FlightState } from '../flight/model';
 
 /**
@@ -28,6 +29,8 @@ export class World {
   private readonly tmpC = new THREE.Vector3();
   private readonly pathDir = new THREE.Vector3(0, 0, -1);
   private readonly missileMeshes: THREE.Object3D[] = [];
+  /** The Warden's cockpit (fixed to the airframe); `main.ts` feeds it every frame. */
+  readonly cockpit = new Cockpit();
   private readonly flareMeshes: THREE.Mesh[] = [];
   private readonly droneMeshes: THREE.Object3D[] = [];
   private readonly flareGeo = new THREE.IcosahedronGeometry(1, 0);
@@ -61,7 +64,7 @@ export class World {
     this.bogey = this.makeJet(0x6b6f76);
     this.scene.add(this.bogey);
     this.head.add(this.camera);
-    this.airframe.add(this.makeCockpit(), this.head);
+    this.airframe.add(this.cockpit.group, this.head);
     this.scene.add(this.airframe);
   }
 
@@ -353,33 +356,4 @@ export class World {
     return g;
   }
 
-  /** Canopy frame, glare shield and dark display panels, all attached to the pilot's head. */
-  private makeCockpit(): THREE.Group {
-    const g = new THREE.Group();
-    const frame = new THREE.MeshBasicMaterial({ color: 0x15191e });
-    const panel = new THREE.MeshBasicMaterial({ color: 0x0c0f12 });
-    const screen = new THREE.MeshBasicMaterial({ color: 0x0f2a22 });
-
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 0.6), panel);
-    dash.position.set(0, -0.62, -0.9);
-    g.add(dash);
-    const shield = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 0.35), frame);
-    shield.position.set(0, -0.36, -0.8);
-    g.add(shield);
-    // One large area display, as expected in a sixth-gen cockpit.
-    const lad = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), screen);
-    lad.position.set(0, -0.48, -0.59);
-    lad.rotation.x = -0.35;
-    g.add(lad);
-    // Canopy bow and side rails.
-    const bow = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.022, 6, 32, Math.PI), frame);
-    bow.position.set(0, -0.35, -1.25);
-    g.add(bow);
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.4), frame);
-      rail.position.set(side * 0.78, -0.42, -0.2);
-      g.add(rail);
-    }
-    return g;
-  }
 }

@@ -3,6 +3,16 @@
 Every update that is deployed bumps the minor version (0.1 → 0.2 → 0.3 …). The running version is shown at
 the bottom of the menu (`v0.2.0`), and the "Update ready" banner names the new one. Newest first.
 
+## 0.6.0 — 2026-11-29
+
+Stage 1c, part 4: the Warden's cockpit.
+
+- **New cockpit** (a generic design, not a copy of any real jet): a low curved glare shield over one large display, side consoles, a closed cockpit tub, a thin canopy bow and rear hoop, and the seat headrest behind you (look over your shoulder).
+- **Large display** (look down): three pages: the tactical situation, heading up, 40 km (enemy contact as a dashed ring when vague, a diamond when tracked, red at weapons quality; your drones; missiles in flight), stores and airframe status, and flight data with alerts (MISSILE, STALL, G-LOC RISK, SPIKE).
+- **The stick and throttle move** with your inputs.
+
+With this, every stage 1c feature is in; the stage gate (fun score from playtests, peer-to-peer on home networks, legal check of names and shapes) needs people and real networks.
+
 ## 0.5.0 — 2026-11-29
 
 Stage 1c, part 3: duel a friend, peer to peer (FR-14).
